@@ -410,7 +410,7 @@ fn git_stash_pop_fails_on_a_conflict_like_apply() {
     for (i, command) in [original, suggestion.as_str()].iter().enumerate() {
         let dir = fixtures(&format!("git-stash-pop-conflict-{i}"));
         assert_eq!(sh(&dir, &setup).status.code(), Some(0), "setup");
-        let output = sh(&dir, command);
+        let output = sh(&dir, &format!("export LC_ALL=C; {command}"));
         let state = String::from_utf8_lossy(&sh(&dir, GIT_STATE).stdout).into_owned();
         let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
         results.push((output.status.code(), state, stdout));
@@ -427,4 +427,19 @@ fn git_stash_pop_fails_on_a_conflict_like_apply() {
     assert_ne!(*original_code, Some(0));
     let kept = "The stash entry is kept in case you need it again.\n";
     assert_eq!(out.strip_suffix(kept), Some(original_out.as_str()));
+}
+
+#[test]
+fn quiet_apply_with_a_noisy_drop_is_not_popped() {
+    let original = "git stash apply -q && git stash drop";
+    assert_eq!(suggest(original), None);
+    let setup = format!("{GIT_INIT} && echo changed >> app.log && git stash -q");
+    let mut outputs = Vec::new();
+    for (i, command) in [original, "git stash pop -q"].iter().enumerate() {
+        let dir = fixtures(&format!("git-stash-pop-quiet-{i}"));
+        assert_eq!(sh(&dir, &setup).status.code(), Some(0), "setup");
+        outputs.push(sh(&dir, command).stdout);
+        fs::remove_dir_all(dir).expect("remove fixture dir");
+    }
+    assert_ne!(outputs[0], outputs[1]);
 }

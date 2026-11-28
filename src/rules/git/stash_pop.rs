@@ -2,6 +2,7 @@ use crate::lexer::Word;
 use crate::parser::{Chain, Command, Pipeline};
 use crate::rules::{Suggestion, word};
 
+// Documented exception: when the stash does not apply, pop also prints that the stash is kept.
 pub fn check(chain: &Chain, usable: usize) -> Option<Suggestion> {
     let pipelines = &chain.pipelines[..usable];
     let i = (0..pipelines.len().saturating_sub(1)).find(|&i| {
