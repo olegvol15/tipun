@@ -92,10 +92,11 @@ pub fn suggest(command: &str) -> Option<String> {
         .output()
         .expect("failed to run tipun");
     let stdout = String::from_utf8(output.stdout).expect("suggestion is UTF-8");
-    output
-        .status
-        .success()
-        .then(|| stdout.trim_end().to_string())
+    match output.status.code() {
+        Some(0) => Some(stdout.trim_end().to_string()),
+        Some(1) => None,
+        status => panic!("tipun exited with {status:?} for {command:?}"),
+    }
 }
 
 pub type Entry = (String, u32, Option<Vec<u8>>);
