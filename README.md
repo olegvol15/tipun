@@ -51,6 +51,7 @@ Early development, zsh and bash. tipun knows a small set of rewrites:
 | `git branch x && git checkout x` | `git switch -c x` |
 | `git reset HEAD f` | `git restore --staged f` |
 | `git stash apply && git stash drop` | `git stash pop` |
+| `git log --pretty=oneline --abbrev-commit` | `git log --oneline` |
 
 ## Install
 

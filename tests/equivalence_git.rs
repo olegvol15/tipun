@@ -85,6 +85,30 @@ fn git_stash_pop_matches_apply_and_drop() {
 }
 
 #[test]
+fn git_log_oneline_prints_the_same_history() {
+    let history = format!(
+        "{GIT_INIT} && git tag v1 && git switch -q -c side && echo s >> case.txt \
+         && git commit -q -am side && git switch -q main && echo m >> app.log \
+         && git commit -q -am main && git merge -q --no-edit side && git tag -a v2 -m v2"
+    );
+    let cases = [
+        "git log --pretty=oneline --abbrev-commit",
+        "git log --abbrev-commit --format=oneline",
+        "git log --graph --pretty=oneline --all --abbrev-commit",
+        "git log --pretty=oneline --abbrev-commit --decorate",
+        "git log --pretty=oneline --abbrev-commit --decorate=full --abbrev=12",
+        "git log --pretty=oneline --abbrev-commit --no-decorate --reverse",
+        "git log --pretty=oneline --abbrev-commit --first-parent -2",
+        "git log --pretty=oneline --abbrev-commit --merges",
+        "git log --pretty=oneline --abbrev-commit --no-merges -n1 side",
+        "git log --pretty=oneline --abbrev-commit v1..main -- case.txt",
+        "git log --pretty=oneline --abbrev-commit > out",
+    ]
+    .map(|original| (history.as_str(), original));
+    assert_same_git_state("git-log", &cases);
+}
+
+#[test]
 fn merged_git_commands_change_the_repository_the_same() {
     let new_files = format!("{GIT_INIT} && echo one > new1 && echo two > 'new 2'");
     let branches = format!("{GIT_INIT} && git branch a && git branch b");
