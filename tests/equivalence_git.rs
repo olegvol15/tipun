@@ -85,6 +85,24 @@ fn git_restore_dot_fails_like_checkout_dot() {
 }
 
 #[test]
+fn checkout_dot_with_captured_stderr_is_not_rewritten() {
+    let original = "git checkout . 2>&1";
+    assert_eq!(suggest(original), None);
+    let setup = format!("{GIT_INIT} && echo changed >> app.log");
+    let mut outputs = Vec::new();
+    for (i, command) in [original, "git restore . 2>&1"].iter().enumerate() {
+        let dir = fixtures(&format!("git-checkout-stderr-{i}"));
+        assert_eq!(sh(&dir, &setup).status.code(), Some(0), "setup");
+        outputs.push(sh(&dir, &format!("export LC_ALL=C; {command}")).stdout);
+        fs::remove_dir_all(dir).expect("remove fixture dir");
+    }
+    assert_eq!(
+        outputs,
+        [b"Updated 1 path from the index\n".to_vec(), Vec::new()]
+    );
+}
+
+#[test]
 fn git_stash_push_matches_stash_save() {
     let changed = format!("{GIT_INIT} && echo changed >> app.log");
     let cases = [

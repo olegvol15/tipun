@@ -11,7 +11,7 @@ pub fn check(pipeline: &Pipeline) -> Option<Rewrite> {
 }
 
 fn rewrite(command: &Command) -> Option<(Command, String)> {
-    if command.name.value != "git" {
+    if command.name.value != "git" || crate::rules::redirects_stderr(command) {
         return None;
     }
     let [checkout, option, rest @ ..] = command.args.as_slice() else {
@@ -100,6 +100,10 @@ mod tests {
             "git checkout -- -f",
             "git checkout -- a --",
             "git checkout . f",
+            "git checkout . 2>&1",
+            "git checkout . 2> log",
+            "git checkout -- f 2>> log",
+            "git checkout -B feature 2>&1",
             "git checkout . --",
             "git checkout -- . -q",
             "git checkout ./",
