@@ -85,6 +85,47 @@ fn git_stash_pop_matches_apply_and_drop() {
 }
 
 #[test]
+fn git_log_oneline_prints_the_same_history() {
+    let history = format!(
+        "{GIT_INIT} && git tag v1 && git switch -q -c side && echo s >> case.txt \
+         && git commit -q -am side && git switch -q main && echo m >> app.log \
+         && git commit -q -am main && git merge -q --no-edit side && git tag -a v2 -m v2"
+    );
+    let cases = [
+        "git log --pretty=oneline --abbrev-commit",
+        "git log --abbrev-commit --format=oneline",
+        "git log --graph --pretty=oneline --all --abbrev-commit",
+        "git log --pretty=oneline --abbrev-commit --decorate",
+        "git log --pretty=oneline --abbrev-commit --decorate=full --abbrev=12",
+        "git log --pretty=oneline --abbrev-commit --no-decorate --reverse",
+        "git log --pretty=oneline --abbrev-commit --first-parent -2",
+        "git log --pretty=oneline --abbrev-commit --merges",
+        "git log --pretty=oneline --abbrev-commit --no-merges -n1 side",
+        "git log --pretty=oneline --abbrev-commit v1..main -- case.txt",
+        "git log --pretty=oneline --abbrev-commit > out",
+    ]
+    .map(|original| (history.as_str(), original));
+    assert_same_git_state("git-log", &cases);
+}
+
+#[test]
+fn git_log_options_after_a_path_are_not_moved_in_front_of_it() {
+    let original = "git log --pretty=oneline app.log --abbrev-commit && touch after";
+    assert_eq!(suggest(original), None);
+    for (i, command) in [original, "git log --oneline app.log && touch after"]
+        .iter()
+        .enumerate()
+    {
+        let dir = fixtures(&format!("git-log-path-{i}"));
+        assert_eq!(sh(&dir, GIT_INIT).status.code(), Some(0), "setup");
+        let failed = sh(&dir, command).status.code() != Some(0);
+        assert_eq!(failed, !dir.join("after").exists(), "command: {command:?}");
+        assert_eq!(failed, i == 0, "command: {command:?}");
+        fs::remove_dir_all(dir).expect("remove fixture dir");
+    }
+}
+
+#[test]
 fn merged_git_commands_change_the_repository_the_same() {
     let new_files = format!("{GIT_INIT} && echo one > new1 && echo two > 'new 2'");
     let branches = format!("{GIT_INIT} && git branch a && git branch b");
