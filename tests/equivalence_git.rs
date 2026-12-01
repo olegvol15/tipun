@@ -43,6 +43,8 @@ fn git_switch_and_restore_match_checkout() {
          && git update-ref refs/remotes/origin/feature HEAD"
     );
     let changed = format!("{GIT_INIT} && echo changed >> app.log && echo x >> 'my file.txt'");
+    let deleted = format!("{GIT_INIT} && rm app.log src/main.txt && echo new > new.txt");
+    let staged = format!("{GIT_INIT} && echo a >> app.log && git add app.log && echo b >> app.log");
     let cases = [
         (GIT_INIT, "git checkout -b feature"),
         (GIT_INIT, "git checkout -B main"),
@@ -51,8 +53,35 @@ fn git_switch_and_restore_match_checkout() {
         (changed.as_str(), "git checkout -- app.log"),
         (changed.as_str(), "git checkout -- app.log 'my file.txt'"),
         (changed.as_str(), "git checkout -- ."),
+        (changed.as_str(), "git checkout ."),
+        (deleted.as_str(), "git checkout ."),
+        (staged.as_str(), "git checkout ."),
     ];
     assert_same_git_state("git-checkout", &cases);
+}
+
+#[test]
+fn git_restore_dot_fails_like_checkout_dot() {
+    assert_eq!(suggest("git checkout .").as_deref(), Some("git restore ."));
+    let untracked = "git init -q -b main";
+    for setup in [untracked, "true"] {
+        let mut results = Vec::new();
+        for (i, command) in [
+            "git checkout . && touch after",
+            "git restore . && touch after",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let dir = fixtures(&format!("git-checkout-dot-{i}"));
+            assert_eq!(sh(&dir, setup).status.code(), Some(0), "setup");
+            let code = sh(&dir, command).status.code();
+            results.push((code, dir.join("after").exists(), worktree(&dir)));
+            fs::remove_dir_all(dir).expect("remove fixture dir");
+        }
+        assert_ne!(results[0].0, Some(0), "setup: {setup:?}");
+        assert_eq!(results[1], results[0], "setup: {setup:?}");
+    }
 }
 
 #[test]
