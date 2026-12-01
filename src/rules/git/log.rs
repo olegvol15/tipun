@@ -28,13 +28,19 @@ fn rewrite(command: &Command) -> Option<(Command, String)> {
     }
     let mut args = vec![log.clone()];
     let mut replaced = false;
+    let mut operand_seen = false;
     for arg in options {
         if is_pretty(arg) || is_abbrev(arg) {
+            // After a path git rejects options, so moving one in front of it hides the failure.
+            if operand_seen {
+                return None;
+            }
             if !replaced {
                 args.push(word("--oneline"));
                 replaced = true;
             }
         } else if keeps_oneline(&arg.value) {
+            operand_seen |= !arg.value.starts_with('-');
             args.push(arg.clone());
         } else {
             return None;
@@ -150,6 +156,9 @@ mod tests {
             "git log --pretty=oneline --abbrev-commit --abbrev-commit",
             "git log --pretty=oneline --format=oneline --abbrev-commit",
             "git log --pretty=oneline -- --abbrev-commit",
+            "git log --pretty=oneline f --abbrev-commit",
+            "git log f --pretty=oneline --abbrev-commit",
+            "git log main --abbrev-commit --format=oneline",
             "git log --pretty=oneline --abbrev-commit --no-abbrev-commit",
             "git log --pretty=short --abbrev-commit",
             "git log --pretty=format:%h --abbrev-commit",

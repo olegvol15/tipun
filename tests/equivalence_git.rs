@@ -109,6 +109,23 @@ fn git_log_oneline_prints_the_same_history() {
 }
 
 #[test]
+fn git_log_options_after_a_path_are_not_moved_in_front_of_it() {
+    let original = "git log --pretty=oneline app.log --abbrev-commit && touch after";
+    assert_eq!(suggest(original), None);
+    for (i, command) in [original, "git log --oneline app.log && touch after"]
+        .iter()
+        .enumerate()
+    {
+        let dir = fixtures(&format!("git-log-path-{i}"));
+        assert_eq!(sh(&dir, GIT_INIT).status.code(), Some(0), "setup");
+        let failed = sh(&dir, command).status.code() != Some(0);
+        assert_eq!(failed, !dir.join("after").exists(), "command: {command:?}");
+        assert_eq!(failed, i == 0, "command: {command:?}");
+        fs::remove_dir_all(dir).expect("remove fixture dir");
+    }
+}
+
+#[test]
 fn merged_git_commands_change_the_repository_the_same() {
     let new_files = format!("{GIT_INIT} && echo one > new1 && echo two > 'new 2'");
     let branches = format!("{GIT_INIT} && git branch a && git branch b");
