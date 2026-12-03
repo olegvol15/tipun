@@ -2,6 +2,8 @@ use crate::lexer::Word;
 use crate::parser::{Command, Pipeline};
 use crate::rules::{Rewrite, word};
 
+const RESTORE: &str = "git restore discards changes to files; checkout also switches branches.";
+
 // Documented exception: git switch and git restore need git 2.23 or later. git switch refuses
 // during a merge, revert or rebase, so it runs only on the last pipeline, where nothing is skipped.
 pub fn check(pipeline: &Pipeline) -> Option<Rewrite> {
@@ -9,7 +11,7 @@ pub fn check(pipeline: &Pipeline) -> Option<Rewrite> {
 }
 
 fn rewrite(command: &Command) -> Option<(Command, String)> {
-    if command.name.value != "git" {
+    if command.name.value != "git" || crate::rules::redirects_stderr(command) {
         return None;
     }
     let [checkout, option, rest @ ..] = command.args.as_slice() else {
@@ -26,11 +28,8 @@ fn rewrite(command: &Command) -> Option<(Command, String)> {
             );
             (vec![word("switch"), word(create)], explanation)
         }
-        "--" if !rest.is_empty() => {
-            let explanation =
-                "git restore discards changes to files; checkout also switches branches.";
-            (vec![word("restore")], explanation.to_string())
-        }
+        "--" if !rest.is_empty() => (vec![word("restore")], RESTORE.to_string()),
+        "." if rest.is_empty() => (vec![word("restore"), option.clone()], RESTORE.to_string()),
         _ => return None,
     };
     args.extend_from_slice(rest);
@@ -65,6 +64,8 @@ mod tests {
             ("git checkout -- app.log", "git restore app.log"),
             ("git checkout -- a b src/c", "git restore a b src/c"),
             ("git checkout -- .", "git restore ."),
+            ("git checkout .", "git restore ."),
+            ("git checkout . > out", "git restore . > out"),
             ("git checkout -- 'my file'", "git restore 'my file'"),
             (
                 "git checkout -b x 2>/dev/null",
@@ -98,6 +99,16 @@ mod tests {
             "git checkout --",
             "git checkout -- -f",
             "git checkout -- a --",
+            "git checkout . f",
+            "git checkout . 2>&1",
+            "git checkout . 2> log",
+            "git checkout -- f 2>> log",
+            "git checkout -B feature 2>&1",
+            "git checkout . --",
+            "git checkout -- . -q",
+            "git checkout ./",
+            "git checkout -q .",
+            "git checkout HEAD .",
             "git checkout HEAD -- app.log",
             "git checkout main -- app.log",
             "git checkout -p -- app.log",
@@ -125,13 +136,21 @@ mod tests {
                 "git checkout -- f",
                 "git restore discards changes to files; checkout also switches branches.",
             ),
+            (
+                "git checkout .",
+                "git restore discards changes to files; checkout also switches branches.",
+            ),
         ];
         assert_explains(check, &cases);
     }
 
     #[test]
     fn suggestion_parses_again_and_is_not_rewritten_twice() {
-        let inputs = ["git checkout -b 'fix/a b' main", "git checkout -- a 'b c'"];
+        let inputs = [
+            "git checkout -b 'fix/a b' main",
+            "git checkout -- a 'b c'",
+            "git checkout .",
+        ];
         assert_stable(check, &inputs);
     }
 }
