@@ -4,6 +4,20 @@ All notable changes to tipun are documented in this file. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and tipun follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.5] - 2026-12-03
+
+### Added
+
+- `git stash apply && git stash drop` -> `git stash pop`, also with `-q` or a stash number.
+- `git log --pretty=oneline --abbrev-commit` (or `--format=oneline`) -> `git log --oneline`.
+- `git checkout .` -> `git restore .`.
+- `git status -s -b` -> `git status -sb`.
+
+### Changed
+
+- `git checkout -b x`, `git checkout -- f` and `git checkout .` get no tip when stderr is
+  redirected (`2>&1`, `2> log`), because checkout prints messages there that restore does not.
+
 ## [0.1.4] - 2026-11-23
 
 ### Added
