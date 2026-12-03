@@ -34,6 +34,11 @@ const GIT_COMMIT: Spec = Spec {
     flags: "anqsv",
     with_value: "m",
 };
+// No `-u`: it takes an optional attached value, so `-us` means untracked mode `s`.
+const GIT_STATUS: Spec = Spec {
+    flags: "bsvz",
+    with_value: "",
+};
 
 pub fn check(pipeline: &Pipeline) -> Option<Rewrite> {
     super::rewrite_each_stage(pipeline, bundle)
@@ -49,6 +54,7 @@ fn bundle(command: &Command) -> Option<(Command, String)> {
         ("touch", _) => ("touch", 0, &TOUCH),
         ("grep", _) => ("grep", 0, &GREP),
         ("git", Some(sub)) if sub.value == "commit" => ("git commit", 1, &GIT_COMMIT),
+        ("git", Some(sub)) if sub.value == "status" => ("git status", 1, &GIT_STATUS),
         _ => return None,
     };
     let words = &command.args[skip..];
@@ -115,6 +121,10 @@ mod tests {
             ("git commit -a -mfix", "git commit -amfix"),
             ("grep -i -ex f", "grep -iex f"),
             ("git commit -s -a", "git commit -sa"),
+            ("git status -s -b", "git status -sb"),
+            ("git status -b -s", "git status -bs"),
+            ("git status -s -b -z", "git status -sbz"),
+            ("git status -s -b src", "git status -sb src"),
             ("ls -l -a | grep x", "ls -la | grep x"),
             ("ls -l -a > out", "ls -la > out"),
             ("ls | grep -i -v x", "ls | grep -iv x"),
@@ -152,6 +162,13 @@ mod tests {
             "git commit --amend -a",
             "git -C dir commit -a -m x",
             "git add -A -v",
+            "git status -sb",
+            "git status -u -s",
+            "git status -s -u",
+            "git status -s -uno",
+            "git status -s --porcelain",
+            "git status -s --branch",
+            "git status -s -- -b",
             "git",
             "chmod -x -v f",
             "sudo rm -r -f x",
@@ -168,6 +185,10 @@ mod tests {
             (
                 "git commit -a -m x",
                 "git commit accepts -a -m bundled as -am.",
+            ),
+            (
+                "git status -s -b",
+                "git status accepts -s -b bundled as -sb.",
             ),
         ];
         assert_explains(check, &cases);

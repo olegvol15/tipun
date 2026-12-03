@@ -37,6 +37,23 @@ fn bundled_git_commit_flags_commit_the_same() {
 }
 
 #[test]
+fn bundled_git_status_flags_print_the_same() {
+    let changed = format!(
+        "{GIT_INIT} && echo changed >> app.log && echo new > new.txt && git add new.txt \
+         && echo untracked > other.txt"
+    );
+    let cases = [
+        "git status -s -b",
+        "git status -b -s",
+        "git status -s -b -z",
+        "git status -s -v",
+        "git status -s -b src",
+    ]
+    .map(|original| (changed.as_str(), original));
+    assert_same_git_state("bundle-git-status", &cases);
+}
+
+#[test]
 fn git_switch_and_restore_match_checkout() {
     let remote = format!(
         "{GIT_INIT} && git remote add origin https://example.invalid/tipun.git \
