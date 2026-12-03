@@ -34,7 +34,12 @@ const CHAIN_RULES: &[ChainRule] = &[
     git::stash_pop::check,
 ];
 
-const RULES: &[Rule] = &[git::stash::check, git::log::check, bundle_flags::check];
+const RULES: &[Rule] = &[
+    git::stash::check,
+    git::log::check,
+    text::egrep::check,
+    bundle_flags::check,
+];
 
 // These may change the exit status, which decides whether the rest of an `&&` chain runs. Merging
 // stages does: `cat missing | sort` exits 0 with sort's status, `sort missing` exits 2.

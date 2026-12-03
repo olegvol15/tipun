@@ -42,6 +42,7 @@ Early development, zsh and bash. tipun knows a small set of rewrites:
 | `grep x file \| wc -l` | `grep -c x file` |
 | `grep x file \| head -n 5` | `grep -m 5 x file` |
 | `grep -v x file \| grep -v y` | `grep -v -e x -e y file` |
+| `egrep 'a\|b' file`, `fgrep a.b file` | `grep -E 'a\|b' file`, `grep -F a.b file` |
 | `ls -l -a`, `rm -r -f dir`, `git status -s -b` | `ls -la`, `rm -rf dir`, `git status -sb` |
 | `git checkout -b x`, `git checkout -- f`, `git checkout .` | `git switch -c x`, `git restore f`, `git restore .` |
 | `git stash save wip` | `git stash push -m wip` |
