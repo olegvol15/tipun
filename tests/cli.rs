@@ -327,6 +327,12 @@ fn a_quoted_command_does_not_vouch_for_the_one_a_suggestion_adds() {
     ]);
     assert_eq!(output.status.code(), Some(0));
     assert!(output.stderr.is_empty(), "{:?}", output.stderr);
+    let repeated = tipun(&[
+        "analyze",
+        "--command=grep x f && egrep -r x dir",
+        "--aliases=alias grep='grep --exclude-dir=skip'\n",
+    ]);
+    assert!(repeated.stderr.is_empty(), "{:?}", repeated.stderr);
     let unaliased = tipun(&["analyze", "--command='grep' x f && egrep x f", "--aliases="]);
     assert_eq!(
         String::from_utf8_lossy(&unaliased.stderr),

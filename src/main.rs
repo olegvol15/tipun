@@ -222,12 +222,18 @@ fn terminal(columns: Option<&str>) -> Option<tip::Terminal> {
     })
 }
 
-// Unquoted words of the suggestion, with whether each is a command word, that the typed command
-// has nowhere in the same role unquoted. Quoted words are never alias-expanded.
+// Unquoted words of the suggestion, with whether each is a command word, that occur more often in
+// it than unquoted in the same role in the typed command. Quoted words are never alias-expanded.
 fn introduced_words<'a>(typed: &Chain, suggested: &'a Chain) -> Vec<(&'a str, bool)> {
-    let typed: Vec<(&str, bool)> = unquoted_words(typed).collect();
+    let mut typed: Vec<(&str, bool)> = unquoted_words(typed).collect();
     unquoted_words(suggested)
-        .filter(|word| !typed.contains(word))
+        .filter(|word| match typed.iter().position(|typed| typed == word) {
+            Some(i) => {
+                typed.swap_remove(i);
+                false
+            }
+            None => true,
+        })
         .collect()
 }
 
