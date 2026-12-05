@@ -56,6 +56,49 @@ fn checked_value(name: &str, value: &str, aliases: &[(&str, String)]) -> Option<
     (!value.ends_with([' ', '\t']) && !chained).then(|| value.to_string())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AliasKind {
+    Command,
+    Global,
+    Suffix,
+}
+
+// Names from bash's `alias` or zsh's `alias -L`, which may add `-g`, `-s` or `--` and leave simple
+// values unquoted. A line that is not a definition (a multi-line value) makes the list unknown.
+pub fn alias_list(aliases: &str) -> Option<Vec<(AliasKind, &str)>> {
+    aliases
+        .lines()
+        .filter(|line| !line.is_empty())
+        .map(alias_entry)
+        .collect()
+}
+
+fn alias_entry(line: &str) -> Option<(AliasKind, &str)> {
+    let rest = line.strip_prefix("alias ")?;
+    let (kind, rest) = match (rest.strip_prefix("-g "), rest.strip_prefix("-s ")) {
+        (Some(rest), _) => (AliasKind::Global, rest),
+        (None, Some(rest)) => (AliasKind::Suffix, rest),
+        (None, None) => (AliasKind::Command, rest),
+    };
+    let rest = rest.strip_prefix("-- ").unwrap_or(rest);
+    let (name, _) = rest.split_once('=')?;
+    (!name.is_empty()).then_some((kind, name))
+}
+
+// zsh expands global aliases in any word, and suffix aliases in a command word ending in `.name`.
+pub fn may_expand(aliases: &[(AliasKind, &str)], word: &str, at_command: bool) -> bool {
+    aliases.iter().any(|&(kind, name)| match kind {
+        AliasKind::Command => at_command && word == name,
+        AliasKind::Global => word == name,
+        AliasKind::Suffix => {
+            at_command
+                && word
+                    .strip_suffix(name)
+                    .is_some_and(|base| base.ends_with('.'))
+        }
+    })
+}
+
 pub fn matches_typed(typed: &str, expanded: &str) -> bool {
     let expanded = drop_harmless_grep_options(expanded);
     let (Ok(typed), Ok(expanded)) = (lexer::lex(typed), lexer::lex(&expanded)) else {
@@ -217,6 +260,48 @@ alias sudo='sudo '
                 None,
                 "{typed:?} with {aliases:?}"
             );
+        }
+    }
+
+    #[test]
+    fn lists_aliases_from_bash_and_zsh() {
+        use AliasKind::{Command, Global, Suffix};
+        let zsh = "alias -- -='cd -'\nalias -g G='| grep'\nalias -g -- -E=-v\n\
+                   alias -s txt=less\nalias ll=ls\nalias q='it'\\''s'\n";
+        let expected = [
+            (Command, "-"),
+            (Global, "G"),
+            (Global, "-E"),
+            (Suffix, "txt"),
+            (Command, "ll"),
+            (Command, "q"),
+        ];
+        assert_eq!(alias_list(zsh), Some(expected.to_vec()));
+        let bash = alias_list(BASH_ALIASES).expect("bash aliases parse");
+        assert!(bash.iter().all(|&(kind, _)| kind == Command));
+        assert_eq!(bash.len(), 8);
+        assert_eq!(alias_list(""), Some(Vec::new()));
+        for unknown in ["alias q='a\nb'", "grep='grep -v'", "alias =x", "alias grep"] {
+            assert_eq!(alias_list(unknown), None, "{unknown:?}");
+        }
+    }
+
+    #[test]
+    fn knows_which_words_an_alias_can_replace() {
+        let aliases = alias_list("alias grep=ugrep\nalias -g -- -E=-v\nalias -s txt=less\n")
+            .expect("aliases parse");
+        let cases = [
+            ("grep", true, true),
+            ("grep", false, false),
+            ("-E", false, true),
+            ("-E", true, true),
+            ("notes.txt", true, true),
+            ("notes.txt", false, false),
+            ("txt", true, false),
+            ("egrep", true, false),
+        ];
+        for (word, at_command, expected) in cases {
+            assert_eq!(may_expand(&aliases, word, at_command), expected, "{word:?}");
         }
     }
 

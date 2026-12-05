@@ -42,6 +42,7 @@ Early development, zsh and bash. tipun knows a small set of rewrites:
 | `grep x file \| wc -l` | `grep -c x file` |
 | `grep x file \| head -n 5` | `grep -m 5 x file` |
 | `grep -v x file \| grep -v y` | `grep -v -e x -e y file` |
+| `egrep 'a\|b' file`, `fgrep a.b file` | `grep -E 'a\|b' file`, `grep -F a.b file` |
 | `ls -l -a`, `rm -r -f dir`, `git status -s -b` | `ls -la`, `rm -rf dir`, `git status -sb` |
 | `git checkout -b x`, `git checkout -- f`, `git checkout .` | `git switch -c x`, `git restore f`, `git restore .` |
 | `git stash save wip` | `git stash push -m wip` |
@@ -101,7 +102,8 @@ command repeated right away gets no second tip, and history must be on.
 Open a new shell and type, for example, `sort file | uniq`. tipun stays silent after failed
 commands, when `CI` is set, and when aliases change the command (for example `alias cat=bat`).
 Aliases that only add `--color=auto` or `--exclude-dir=...` to `grep`, like the one oh-my-zsh
-defines, are fine.
+defines, are fine. A tip that swaps in another command (`egrep` -> `grep -E`) is skipped when that
+command is an alias.
 Set `TIPUN_DISABLE=1` to turn it off, or `TIPUN_DEBUG=1` to see why it stayed silent.
 
 ## Updates

@@ -33,7 +33,7 @@ enum Command {
         command: String,
         #[arg(long, allow_hyphen_values = true)]
         expanded: Option<String>,
-        #[arg(long, allow_hyphen_values = true, conflicts_with = "expanded")]
+        #[arg(long, allow_hyphen_values = true)]
         aliases: Option<String>,
         #[arg(long, default_value_t = 0)]
         exit_code: i32,
@@ -76,11 +76,11 @@ fn main() -> ExitCode {
             exit_code,
             columns,
         } => {
-            let expanded = match aliases {
-                Some(aliases) => Expanded::Aliases(aliases),
-                None => expanded.map_or(Expanded::Unknown, Expanded::Command),
+            let shell = ShellContext {
+                expanded: expanded.as_deref(),
+                aliases: aliases.as_deref(),
             };
-            analyze(&command, &expanded, exit_code, columns.as_deref());
+            analyze(&command, &shell, exit_code, columns.as_deref());
             ExitCode::SUCCESS
         }
         Command::Init { shell } => {
@@ -131,13 +131,13 @@ fn suggest(command: &str) -> ExitCode {
     }
 }
 
-enum Expanded {
-    Unknown,
-    Command(String),
-    Aliases(String),
+// zsh passes the alias-expanded command, bash only its `alias` output; zsh also passes `alias -L`.
+struct ShellContext<'a> {
+    expanded: Option<&'a str>,
+    aliases: Option<&'a str>,
 }
 
-fn analyze(command: &str, expanded: &Expanded, exit_code: i32, columns: Option<&str>) {
+fn analyze(command: &str, shell: &ShellContext, exit_code: i32, columns: Option<&str>) {
     if env::var_os("CI").is_some() || env::var_os("TIPUN_DISABLE").is_some() {
         return;
     }
@@ -156,10 +156,10 @@ fn analyze(command: &str, expanded: &Expanded, exit_code: i32, columns: Option<&
         return;
     };
     let from_aliases;
-    let expanded = match expanded {
-        Expanded::Unknown => None,
-        Expanded::Command(expanded) => Some(expanded.as_str()),
-        Expanded::Aliases(aliases) => {
+    let expanded = match (shell.expanded, shell.aliases) {
+        (Some(expanded), _) => Some(expanded),
+        (None, None) => None,
+        (None, Some(aliases)) => {
             let Some(expanded) = expanded::expand_aliases(command, aliases) else {
                 if debug() {
                     eprintln!("aliases cannot be expanded safely");
@@ -187,6 +187,22 @@ fn analyze(command: &str, expanded: &Expanded, exit_code: i32, columns: Option<&
         }
         return;
     }
+    let introduced = introduced_words(&chain, &rewrite.chain);
+    let aliased = match shell.aliases.map(expanded::alias_list) {
+        Some(Some(aliases)) => introduced
+            .iter()
+            .any(|&(word, at_command)| expanded::may_expand(&aliases, word, at_command)),
+        // Global aliases, the only ones that replace arguments, exist only in zsh, which passes
+        // its aliases; an unknown list still hides every new command word.
+        Some(None) => !introduced.is_empty(),
+        None => introduced.iter().any(|&(_, at_command)| at_command),
+    };
+    if aliased {
+        if debug() {
+            eprintln!("the suggestion adds {introduced:?}, which may be aliased");
+        }
+        return;
+    }
     let suggestion = render::render(&rewrite.chain);
     eprint!(
         "{}",
@@ -204,6 +220,33 @@ fn terminal(columns: Option<&str>) -> Option<tip::Terminal> {
         columns: columns.and_then(|columns| columns.parse().ok()),
         color,
     })
+}
+
+// Unquoted words of the suggestion, with whether each is a command word, that occur more often in
+// it than unquoted in the same role in the typed command. Quoted words are never alias-expanded.
+fn introduced_words<'a>(typed: &Chain, suggested: &'a Chain) -> Vec<(&'a str, bool)> {
+    let mut typed: Vec<(&str, bool)> = unquoted_words(typed).collect();
+    unquoted_words(suggested)
+        .filter(|word| match typed.iter().position(|typed| typed == word) {
+            Some(i) => {
+                typed.swap_remove(i);
+                false
+            }
+            None => true,
+        })
+        .collect()
+}
+
+fn unquoted_words(chain: &Chain) -> impl Iterator<Item = (&str, bool)> {
+    chain
+        .pipelines
+        .iter()
+        .flat_map(|pipeline| &pipeline.stages)
+        .flat_map(|stage| {
+            std::iter::once((&stage.name, true)).chain(stage.args.iter().map(|arg| (arg, false)))
+        })
+        .filter(|(word, _)| word.raw == word.value)
+        .map(|(word, at_command)| (word.value.as_str(), at_command))
 }
 
 fn pipelines_ending_in_grep(chain: &Chain) -> usize {

@@ -18,8 +18,8 @@ occasionally suggests a cleaner way to write the same command, e.g.
 ## Architecture
 
 ```
-shell adapter (thin: zsh passes the raw and alias-expanded command, bash the raw command
-  from history and its `alias` output; both pass the exit code)
+shell adapter (thin: zsh passes the raw and alias-expanded command and its `alias -L` output,
+  bash the raw command from history and its `alias` output; both pass the exit code)
   -> tipun analyze
   -> lexer -> parser -> Chain of pipelines (joined by &&)
   -> rules: fn(&Pipeline) -> Option<Rewrite>   (pure, no I/O), tried on each pipeline up to
@@ -67,11 +67,13 @@ aliases (`cat` -> `bat`) and prefixes (`sudo`, `time`); builtins earlier in a ch
 ## CLI
 
 - `tipun suggest <CMD>`: pure, prints the suggestion, exit 0 if found, 1 if silent
-- `tipun analyze --command <CMD> [--expanded <CMD> | --aliases <TEXT>] [--exit-code <N>]
+- `tipun analyze --command <CMD> [--expanded <CMD>] [--aliases <TEXT>] [--exit-code <N>]
   [--columns <N>]`: hook entry point; draws a box when stderr is a terminal wide enough, plain
   lines otherwise; always exits 0 and never prints errors (only with `TIPUN_DEBUG=1`).
-  `--aliases` takes the output of bash's `alias`; tipun expands command words itself and stays
-  silent on aliases it cannot expand safely
+  `--aliases` takes the output of bash's `alias` or zsh's `alias -L`; without `--expanded` tipun
+  expands command words itself and stays silent on aliases it cannot expand safely. A suggestion
+  that runs a command the user did not type (`egrep` -> `grep -E`) is shown only when `--aliases`
+  shows that command is not an alias
 - `tipun init zsh|bash`: prints the embedded shell integration
 - `tipun update [--quiet]`: installs the latest release over a copy installed by `install.sh`
 

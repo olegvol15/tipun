@@ -527,3 +527,37 @@ fn sed_reading_stdin_by_name_is_excluded() {
     }
     fs::remove_dir_all(dir).expect("remove fixture dir");
 }
+
+#[test]
+fn egrep_and_fgrep_match_grep_with_the_matcher_flag() {
+    let dir = fixtures("egrep");
+    let originals = [
+        "egrep 'disk|warn' app.log",
+        "egrep -i '^(error|info)' app.log",
+        "egrep -c 'warn [0-9]+' app.log",
+        "egrep -v 'a|b' case.txt 'my file.txt'",
+        "fgrep 'warn 1' app.log",
+        "fgrep -x a case.txt",
+        "cat app.log | fgrep -v info | sort",
+    ];
+    assert_same_output(&dir, &originals);
+    assert_same_files("egrep-redirect", &["egrep '0?1' numbers.txt > out"]);
+    assert_eq!(suggest("egrep -V"), None);
+    if cfg!(target_os = "macos") {
+        assert_ne!(sh(&dir, "egrep -V").stdout, sh(&dir, "grep -E -V").stdout);
+    }
+    assert_eq!(suggest("egrep warn app.log 2>&1"), None);
+    let warns = !sh(&dir, "egrep warn app.log").stderr.is_empty();
+    let captured = |command| sh(&dir, command).stdout;
+    assert_eq!(
+        warns,
+        captured("egrep warn app.log 2>&1") != captured("grep -E warn app.log 2>&1")
+    );
+    for original in ["egrep 'x|y' app.log", "fgrep -c a.b app.log"] {
+        let suggestion = suggest(original).expect("tipun must suggest a rewrite");
+        let (expected, actual) = (sh(&dir, original), sh(&dir, &suggestion));
+        assert_eq!(actual.stdout, expected.stdout, "{original:?}");
+        assert_eq!(actual.status.code(), expected.status.code(), "{original:?}");
+    }
+    fs::remove_dir_all(dir).expect("remove fixture dir");
+}
