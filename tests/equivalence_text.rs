@@ -539,9 +539,9 @@ fn egrep_and_fgrep_match_grep_with_the_matcher_flag() {
         "fgrep 'warn 1' app.log",
         "fgrep -x a case.txt",
         "cat app.log | fgrep -v info | sort",
-        "egrep '0?1' numbers.txt > out",
     ];
     assert_same_output(&dir, &originals);
+    assert_same_files("egrep-redirect", &["egrep '0?1' numbers.txt > out"]);
     assert_eq!(suggest("egrep -V"), None);
     if cfg!(target_os = "macos") {
         assert_ne!(sh(&dir, "egrep -V").stdout, sh(&dir, "grep -E -V").stdout);

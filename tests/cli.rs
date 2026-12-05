@@ -307,6 +307,7 @@ fn zsh_hook_passes_its_aliases() {
             .args(["-f", "-c", &script])
             .env("PATH", &path)
             .env("TIPUN_NO_UPDATE", "1")
+            .env_remove("TIPUN_DEBUG")
             .env_remove("TIPUN_DISABLE")
             .env_remove("CI")
             .output()
