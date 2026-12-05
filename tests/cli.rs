@@ -265,7 +265,7 @@ fn analyze_is_silent_when_the_suggestion_runs_a_command_that_may_be_aliased() {
     let command = "--command=egrep x f";
     let expanded = "--expanded=egrep x f";
     let tip = "tipun tip: grep -E x f\n  egrep is obsolescent; grep -E does the same.\n";
-    let cases: [(&[&str], &str); 9] = [
+    let cases: [(&[&str], &str); 10] = [
         (&[], ""),
         (&["--aliases="], tip),
         (&["--aliases=alias ll='ls -l'\n"], tip),
@@ -278,6 +278,7 @@ fn analyze_is_silent_when_the_suggestion_runs_a_command_that_may_be_aliased() {
         (&[expanded, "--aliases=alias grep=ugrep\n"], ""),
         (&[expanded, "--aliases=alias -g grep=ugrep\n"], ""),
         (&[expanded, "--aliases=alias q='a\nb'\n"], ""),
+        (&[expanded, "--aliases=alias -g -- -E=-v\n"], ""),
     ];
     for (extra, expected) in cases {
         let args = [&["analyze", command][..], extra].concat();
@@ -314,6 +315,23 @@ fn zsh_hook_passes_its_aliases() {
     };
     assert!(run("").contains("tipun tip: grep -E x f"));
     assert_eq!(run("alias grep='grep -v';"), "");
+    assert_eq!(run("alias -g -- -E=-v;"), "");
+}
+
+#[test]
+fn a_quoted_command_does_not_vouch_for_the_one_a_suggestion_adds() {
+    let output = tipun(&[
+        "analyze",
+        "--command='grep' x f && egrep x f",
+        "--aliases=alias grep='grep -v'\n",
+    ]);
+    assert_eq!(output.status.code(), Some(0));
+    assert!(output.stderr.is_empty(), "{:?}", output.stderr);
+    let unaliased = tipun(&["analyze", "--command='grep' x f && egrep x f", "--aliases="]);
+    assert_eq!(
+        String::from_utf8_lossy(&unaliased.stderr),
+        "tipun tip: 'grep' x f && grep -E x f\n  egrep is obsolescent; grep -E does the same.\n"
+    );
 }
 
 #[test]

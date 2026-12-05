@@ -187,16 +187,19 @@ fn analyze(command: &str, shell: &ShellContext, exit_code: i32, columns: Option<
         }
         return;
     }
-    let introduced = introduced_commands(&chain, &rewrite.chain);
-    let unaliased = |names: Vec<&str>| introduced.iter().all(|name| !names.contains(name));
-    if !introduced.is_empty()
-        && !shell
-            .aliases
-            .and_then(expanded::alias_names)
-            .is_some_and(unaliased)
-    {
+    let introduced = introduced_words(&chain, &rewrite.chain);
+    let aliased = match shell.aliases.map(expanded::alias_list) {
+        Some(Some(aliases)) => introduced
+            .iter()
+            .any(|&(word, at_command)| expanded::may_expand(&aliases, word, at_command)),
+        // Global aliases, the only ones that replace arguments, exist only in zsh, which passes
+        // its aliases; an unknown list still hides every new command word.
+        Some(None) => !introduced.is_empty(),
+        None => introduced.iter().any(|&(_, at_command)| at_command),
+    };
+    if aliased {
         if debug() {
-            eprintln!("the suggestion runs {introduced:?}, which may be aliased");
+            eprintln!("the suggestion adds {introduced:?}, which may be aliased");
         }
         return;
     }
@@ -219,19 +222,25 @@ fn terminal(columns: Option<&str>) -> Option<tip::Terminal> {
     })
 }
 
-fn introduced_commands<'a>(typed: &Chain, suggested: &'a Chain) -> Vec<&'a str> {
-    let typed: Vec<&str> = command_names(typed).collect();
-    command_names(suggested)
-        .filter(|name| !typed.contains(name))
+// Unquoted words of the suggestion, with whether each is a command word, that the typed command
+// has nowhere in the same role unquoted. Quoted words are never alias-expanded.
+fn introduced_words<'a>(typed: &Chain, suggested: &'a Chain) -> Vec<(&'a str, bool)> {
+    let typed: Vec<(&str, bool)> = unquoted_words(typed).collect();
+    unquoted_words(suggested)
+        .filter(|word| !typed.contains(word))
         .collect()
 }
 
-fn command_names(chain: &Chain) -> impl Iterator<Item = &str> {
+fn unquoted_words(chain: &Chain) -> impl Iterator<Item = (&str, bool)> {
     chain
         .pipelines
         .iter()
         .flat_map(|pipeline| &pipeline.stages)
-        .map(|stage| stage.name.value.as_str())
+        .flat_map(|stage| {
+            std::iter::once((&stage.name, true)).chain(stage.args.iter().map(|arg| (arg, false)))
+        })
+        .filter(|(word, _)| word.raw == word.value)
+        .map(|(word, at_command)| (word.value.as_str(), at_command))
 }
 
 fn pipelines_ending_in_grep(chain: &Chain) -> usize {
