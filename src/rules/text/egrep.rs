@@ -1,6 +1,12 @@
-use crate::lexer::Word;
+use crate::args::{self, Spec};
 use crate::parser::{Command, Pipeline};
 use crate::rules::{Rewrite, word};
+
+// No matcher flags (`-E`, `-F`, `-G`, `-P`) and no `-V`, which prints the program's own name.
+const GREP: Spec = Spec {
+    flags: "chHilLnoqrRsvwx",
+    with_value: "eABCm",
+};
 
 pub fn check(pipeline: &Pipeline) -> Option<Rewrite> {
     crate::rules::rewrite_each_stage(pipeline, rewrite)
@@ -13,7 +19,7 @@ fn rewrite(command: &Command) -> Option<(Command, String)> {
         _ => return None,
     };
     // GNU egrep and fgrep warn on stderr that they are obsolescent; grep -E does not.
-    if command.args.iter().any(picks_a_matcher) || crate::rules::redirects_stderr(command) {
+    if args::split(&command.args, &GREP).is_none() || crate::rules::redirects_stderr(command) {
         return None;
     }
     let mut args = vec![word(flag)];
@@ -25,11 +31,6 @@ fn rewrite(command: &Command) -> Option<(Command, String)> {
     };
     let explanation = format!("{name} is obsolescent; grep {flag} does the same.");
     Some((command, explanation))
-}
-
-fn picks_a_matcher(arg: &Word) -> bool {
-    arg.value.starts_with("--")
-        || (arg.value.starts_with('-') && arg.value.contains(['E', 'F', 'G', 'P']))
 }
 
 #[cfg(test)]
@@ -48,6 +49,8 @@ mod tests {
             ("egrep x", "grep -E x"),
             ("egrep x f > out", "grep -E x f > out"),
             ("egrep x f 2>/dev/null", "grep -E x f 2> /dev/null"),
+            ("egrep -eFOO f", "grep -E -eFOO f"),
+            ("egrep -rn -A 2 x dir", "grep -E -rn -A 2 x dir"),
             ("cat f | egrep 'a|b'", "cat f | grep -E 'a|b'"),
             ("egrep x f | sort", "grep -E x f | sort"),
         ];
@@ -67,7 +70,13 @@ mod tests {
             "egrep --color=auto x f",
             "egrep --fixed-strings x f",
             "egrep -- x f",
-            "egrep -eFOO f",
+            "egrep -V",
+            "fgrep -V",
+            "egrep -iV x f",
+            "egrep --version",
+            "egrep -Z x f",
+            "egrep x f -i",
+            "egrep x -",
             "egrep x f 2>&1",
             "egrep x f 2> err",
             "egrep x f 2>&1 | wc -l",

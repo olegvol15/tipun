@@ -542,6 +542,10 @@ fn egrep_and_fgrep_match_grep_with_the_matcher_flag() {
         "egrep '0?1' numbers.txt > out",
     ];
     assert_same_output(&dir, &originals);
+    assert_eq!(suggest("egrep -V"), None);
+    if cfg!(target_os = "macos") {
+        assert_ne!(sh(&dir, "egrep -V").stdout, sh(&dir, "grep -E -V").stdout);
+    }
     assert_eq!(suggest("egrep warn app.log 2>&1"), None);
     let warns = !sh(&dir, "egrep warn app.log").stderr.is_empty();
     let captured = |command| sh(&dir, command).stdout;
