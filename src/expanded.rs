@@ -56,6 +56,25 @@ fn checked_value(name: &str, value: &str, aliases: &[(&str, String)]) -> Option<
     (!value.ends_with([' ', '\t']) && !chained).then(|| value.to_string())
 }
 
+// Names from bash's `alias` or zsh's `alias -L`, which may add `-g`, `-s` or `--` and leave simple
+// values unquoted. A line that is not a definition (a multi-line value) makes the list unknown.
+pub fn alias_names(aliases: &str) -> Option<Vec<&str>> {
+    aliases
+        .lines()
+        .filter(|line| !line.is_empty())
+        .map(alias_name)
+        .collect()
+}
+
+fn alias_name(line: &str) -> Option<&str> {
+    let mut rest = line.strip_prefix("alias ")?;
+    for flag in ["-g ", "-s ", "-- "] {
+        rest = rest.strip_prefix(flag).unwrap_or(rest);
+    }
+    let (name, _) = rest.split_once('=')?;
+    (!name.is_empty()).then_some(name)
+}
+
 pub fn matches_typed(typed: &str, expanded: &str) -> bool {
     let expanded = drop_harmless_grep_options(expanded);
     let (Ok(typed), Ok(expanded)) = (lexer::lex(typed), lexer::lex(&expanded)) else {
@@ -217,6 +236,19 @@ alias sudo='sudo '
                 None,
                 "{typed:?} with {aliases:?}"
             );
+        }
+    }
+
+    #[test]
+    fn lists_alias_names_from_bash_and_zsh() {
+        let zsh = "alias -- -='cd -'\nalias -g G='| grep'\nalias -s txt=less\nalias ll=ls\n\
+                   alias q='it'\\''s'\n";
+        assert_eq!(alias_names(zsh), Some(vec!["-", "G", "txt", "ll", "q"]));
+        let bash = alias_names(BASH_ALIASES).expect("bash aliases parse");
+        assert_eq!(bash, ["cat", "egrep", "grep", "l", "ll", "ls", "q", "sudo"]);
+        assert_eq!(alias_names(""), Some(Vec::new()));
+        for unknown in ["alias q='a\nb'", "grep='grep -v'", "alias =x", "alias grep"] {
+            assert_eq!(alias_names(unknown), None, "{unknown:?}");
         }
     }
 

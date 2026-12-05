@@ -542,6 +542,13 @@ fn egrep_and_fgrep_match_grep_with_the_matcher_flag() {
         "egrep '0?1' numbers.txt > out",
     ];
     assert_same_output(&dir, &originals);
+    assert_eq!(suggest("egrep warn app.log 2>&1"), None);
+    let warns = !sh(&dir, "egrep warn app.log").stderr.is_empty();
+    let captured = |command| sh(&dir, command).stdout;
+    assert_eq!(
+        warns,
+        captured("egrep warn app.log 2>&1") != captured("grep -E warn app.log 2>&1")
+    );
     for original in ["egrep 'x|y' app.log", "fgrep -c a.b app.log"] {
         let suggestion = suggest(original).expect("tipun must suggest a rewrite");
         let (expected, actual) = (sh(&dir, original), sh(&dir, &suggestion));

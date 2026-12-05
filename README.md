@@ -102,7 +102,8 @@ command repeated right away gets no second tip, and history must be on.
 Open a new shell and type, for example, `sort file | uniq`. tipun stays silent after failed
 commands, when `CI` is set, and when aliases change the command (for example `alias cat=bat`).
 Aliases that only add `--color=auto` or `--exclude-dir=...` to `grep`, like the one oh-my-zsh
-defines, are fine.
+defines, are fine. A tip that swaps in another command (`egrep` -> `grep -E`) is skipped when that
+command is an alias.
 Set `TIPUN_DISABLE=1` to turn it off, or `TIPUN_DEBUG=1` to see why it stayed silent.
 
 ## Updates

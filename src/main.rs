@@ -33,7 +33,7 @@ enum Command {
         command: String,
         #[arg(long, allow_hyphen_values = true)]
         expanded: Option<String>,
-        #[arg(long, allow_hyphen_values = true, conflicts_with = "expanded")]
+        #[arg(long, allow_hyphen_values = true)]
         aliases: Option<String>,
         #[arg(long, default_value_t = 0)]
         exit_code: i32,
@@ -76,11 +76,11 @@ fn main() -> ExitCode {
             exit_code,
             columns,
         } => {
-            let expanded = match aliases {
-                Some(aliases) => Expanded::Aliases(aliases),
-                None => expanded.map_or(Expanded::Unknown, Expanded::Command),
+            let shell = ShellContext {
+                expanded: expanded.as_deref(),
+                aliases: aliases.as_deref(),
             };
-            analyze(&command, &expanded, exit_code, columns.as_deref());
+            analyze(&command, &shell, exit_code, columns.as_deref());
             ExitCode::SUCCESS
         }
         Command::Init { shell } => {
@@ -131,13 +131,13 @@ fn suggest(command: &str) -> ExitCode {
     }
 }
 
-enum Expanded {
-    Unknown,
-    Command(String),
-    Aliases(String),
+// zsh passes the alias-expanded command, bash only its `alias` output; zsh also passes `alias -L`.
+struct ShellContext<'a> {
+    expanded: Option<&'a str>,
+    aliases: Option<&'a str>,
 }
 
-fn analyze(command: &str, expanded: &Expanded, exit_code: i32, columns: Option<&str>) {
+fn analyze(command: &str, shell: &ShellContext, exit_code: i32, columns: Option<&str>) {
     if env::var_os("CI").is_some() || env::var_os("TIPUN_DISABLE").is_some() {
         return;
     }
@@ -156,10 +156,10 @@ fn analyze(command: &str, expanded: &Expanded, exit_code: i32, columns: Option<&
         return;
     };
     let from_aliases;
-    let expanded = match expanded {
-        Expanded::Unknown => None,
-        Expanded::Command(expanded) => Some(expanded.as_str()),
-        Expanded::Aliases(aliases) => {
+    let expanded = match (shell.expanded, shell.aliases) {
+        (Some(expanded), _) => Some(expanded),
+        (None, None) => None,
+        (None, Some(aliases)) => {
             let Some(expanded) = expanded::expand_aliases(command, aliases) else {
                 if debug() {
                     eprintln!("aliases cannot be expanded safely");
@@ -187,6 +187,19 @@ fn analyze(command: &str, expanded: &Expanded, exit_code: i32, columns: Option<&
         }
         return;
     }
+    let introduced = introduced_commands(&chain, &rewrite.chain);
+    let unaliased = |names: Vec<&str>| introduced.iter().all(|name| !names.contains(name));
+    if !introduced.is_empty()
+        && !shell
+            .aliases
+            .and_then(expanded::alias_names)
+            .is_some_and(unaliased)
+    {
+        if debug() {
+            eprintln!("the suggestion runs {introduced:?}, which may be aliased");
+        }
+        return;
+    }
     let suggestion = render::render(&rewrite.chain);
     eprint!(
         "{}",
@@ -204,6 +217,21 @@ fn terminal(columns: Option<&str>) -> Option<tip::Terminal> {
         columns: columns.and_then(|columns| columns.parse().ok()),
         color,
     })
+}
+
+fn introduced_commands<'a>(typed: &Chain, suggested: &'a Chain) -> Vec<&'a str> {
+    let typed: Vec<&str> = command_names(typed).collect();
+    command_names(suggested)
+        .filter(|name| !typed.contains(name))
+        .collect()
+}
+
+fn command_names(chain: &Chain) -> impl Iterator<Item = &str> {
+    chain
+        .pipelines
+        .iter()
+        .flat_map(|pipeline| &pipeline.stages)
+        .map(|stage| stage.name.value.as_str())
 }
 
 fn pipelines_ending_in_grep(chain: &Chain) -> usize {

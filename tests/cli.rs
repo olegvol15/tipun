@@ -257,7 +257,63 @@ fn analyze_expands_bash_aliases() {
     ];
     let output = tipun(&both);
     assert_eq!(output.status.code(), Some(0));
-    assert!(output.stderr.is_empty(), "{:?}", output.stderr);
+    assert_eq!(String::from_utf8_lossy(&output.stderr), tip);
+}
+
+#[test]
+fn analyze_is_silent_when_the_suggestion_runs_a_command_that_may_be_aliased() {
+    let command = "--command=egrep x f";
+    let expanded = "--expanded=egrep x f";
+    let tip = "tipun tip: grep -E x f\n  egrep is obsolescent; grep -E does the same.\n";
+    let cases: [(&[&str], &str); 9] = [
+        (&[], ""),
+        (&["--aliases="], tip),
+        (&["--aliases=alias ll='ls -l'\n"], tip),
+        (&["--aliases=alias grep='grep -v'\n"], ""),
+        (&[expanded], ""),
+        (
+            &[expanded, "--aliases=alias ll=ls\nalias -g G='| less'\n"],
+            tip,
+        ),
+        (&[expanded, "--aliases=alias grep=ugrep\n"], ""),
+        (&[expanded, "--aliases=alias -g grep=ugrep\n"], ""),
+        (&[expanded, "--aliases=alias q='a\nb'\n"], ""),
+    ];
+    for (extra, expected) in cases {
+        let args = [&["analyze", command][..], extra].concat();
+        let output = tipun(&args);
+        assert_eq!(output.status.code(), Some(0), "{extra:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stderr),
+            expected,
+            "{extra:?}"
+        );
+    }
+}
+
+#[test]
+fn zsh_hook_passes_its_aliases() {
+    let bin = Path::new(env!("CARGO_BIN_EXE_tipun"))
+        .parent()
+        .expect("binary has a directory");
+    let path = format!("{}:/usr/bin:/bin", bin.display());
+    let run = |aliases: &str| {
+        let script = format!(
+            "eval \"$(tipun init zsh)\"; {aliases} \
+             _tipun_preexec 'egrep x f' '' 'egrep x f'; _tipun_precmd"
+        );
+        let output = Command::new("zsh")
+            .args(["-f", "-c", &script])
+            .env("PATH", &path)
+            .env("TIPUN_NO_UPDATE", "1")
+            .env_remove("TIPUN_DISABLE")
+            .env_remove("CI")
+            .output()
+            .expect("failed to run zsh");
+        String::from_utf8_lossy(&output.stderr).into_owned()
+    };
+    assert!(run("").contains("tipun tip: grep -E x f"));
+    assert_eq!(run("alias grep='grep -v';"), "");
 }
 
 #[test]
@@ -267,6 +323,7 @@ fn init_zsh_prints_the_hooks() {
     let script = String::from_utf8_lossy(&output.stdout);
     assert!(script.contains("add-zsh-hook preexec _tipun_preexec"));
     assert!(script.contains("add-zsh-hook precmd _tipun_precmd"));
+    assert!(script.contains(r#"--aliases="$(alias -L)""#));
     assert!(output.stderr.is_empty());
 }
 

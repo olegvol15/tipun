@@ -12,7 +12,8 @@ fn rewrite(command: &Command) -> Option<(Command, String)> {
         "fgrep" => ("fgrep", "-F"),
         _ => return None,
     };
-    if command.args.iter().any(picks_a_matcher) {
+    // GNU egrep and fgrep warn on stderr that they are obsolescent; grep -E does not.
+    if command.args.iter().any(picks_a_matcher) || crate::rules::redirects_stderr(command) {
         return None;
     }
     let mut args = vec![word(flag)];
@@ -46,6 +47,7 @@ mod tests {
             ("egrep -e a -e b f", "grep -E -e a -e b f"),
             ("egrep x", "grep -E x"),
             ("egrep x f > out", "grep -E x f > out"),
+            ("egrep x f 2>/dev/null", "grep -E x f 2> /dev/null"),
             ("cat f | egrep 'a|b'", "cat f | grep -E 'a|b'"),
             ("egrep x f | sort", "grep -E x f | sort"),
         ];
@@ -66,6 +68,10 @@ mod tests {
             "egrep --fixed-strings x f",
             "egrep -- x f",
             "egrep -eFOO f",
+            "egrep x f 2>&1",
+            "egrep x f 2> err",
+            "egrep x f 2>&1 | wc -l",
+            "egrep x f > out 2>&1",
             "rgrep x",
             "zegrep x f",
             "sudo egrep x f",
