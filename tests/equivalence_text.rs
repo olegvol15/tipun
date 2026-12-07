@@ -61,6 +61,43 @@ fn useless_cat_suggestions_match_the_original() {
 }
 
 #[test]
+fn useless_cat_into_checksum_and_dump_tools_matches_the_original() {
+    let dir = fixtures("useless-cat-checksums");
+    let originals = [
+        "cat app.log | shasum",
+        "cat app.log | shasum -a 256",
+        "cat 'my file.txt' | shasum -b",
+        "cat app.log | sha1sum",
+        "cat app.log | sha256sum",
+        "cat app.log | md5sum",
+        "cat app.log | md5",
+        "cat app.log | md5 -q",
+        "cat app.log | base64",
+        "cat app.log | xxd",
+        "cat app.log | xxd -p -c 8",
+        "cat app.log | od -c",
+        "cat app.log | od -A x -t x1 -N 16",
+    ];
+    // md5 is BSD only and xxd comes with vim, so tools that are missing are skipped.
+    let available: Vec<&str> = originals
+        .into_iter()
+        .filter(|original| {
+            let tool = original
+                .split(" | ")
+                .nth(1)
+                .and_then(|stage| stage.split(' ').next());
+            let probe = format!("command -v {}", tool.expect("a second stage"));
+            sh(&dir, &probe).status.success()
+        })
+        .collect();
+    assert!(available.len() >= 10, "{available:?}");
+    assert_same_output(&dir, &available);
+    assert!(sh(&dir, "base64 < app.log > encoded").status.success());
+    assert_same_output(&dir, &["cat encoded | base64 -d"]);
+    fs::remove_dir_all(dir).expect("remove fixture dir");
+}
+
+#[test]
 fn suggestions_with_redirects_write_the_same_files() {
     let originals = [
         "cat app.log | grep ERROR > errors.txt",

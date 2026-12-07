@@ -35,6 +35,31 @@ const TR: Spec = Spec {
     flags: "cds",
     with_value: "",
 };
+const SHASUM: Spec = Spec {
+    flags: "bt",
+    with_value: "a",
+};
+const CHECKSUM: Spec = Spec {
+    flags: "bt",
+    with_value: "",
+};
+const MD5: Spec = Spec {
+    flags: "q",
+    with_value: "",
+};
+// BSD base64 reads and writes files named by -i and -o.
+const BASE64: Spec = Spec {
+    flags: "dD",
+    with_value: "bw",
+};
+const XXD: Spec = Spec {
+    flags: "pu",
+    with_value: "cl",
+};
+const OD: Spec = Spec {
+    flags: "bcdox",
+    with_value: "AjNt",
+};
 
 enum FileInput {
     Operand,
@@ -98,6 +123,12 @@ fn file_input(command: &Command) -> Option<FileInput> {
         "tr" => &TR,
         "cut" => &CUT,
         "sed" => &SED,
+        "shasum" => &SHASUM,
+        "sha1sum" | "sha256sum" | "md5sum" => &CHECKSUM,
+        "md5" => &MD5,
+        "base64" => &BASE64,
+        "xxd" => &XXD,
+        "od" => &OD,
         _ => return None,
     };
     let args = args::split(&command.args, spec)?;
@@ -111,9 +142,10 @@ fn file_input(command: &Command) -> Option<FileInput> {
         "sed" => matches!(args.operands.as_slice(), [script] if is_plain_sed(&script.value)),
         _ => operands == 0,
     };
+    // A file operand would print its name (shasum, md5sum) or change the output (xxd -i).
     let input = match name {
-        "wc" | "tr" => FileInput::Redirect,
-        _ => FileInput::Operand,
+        "grep" | "head" | "tail" | "sort" | "uniq" | "cut" | "sed" => FileInput::Operand,
+        _ => FileInput::Redirect,
     };
     fits.then_some(input)
 }
@@ -225,6 +257,20 @@ mod tests {
             ("cat f | wc -m", "wc -m < f"),
             ("cat 'my file' | wc -l", "wc -l < 'my file'"),
             ("cat f | tr a-z A-Z", "tr a-z A-Z < f"),
+            ("cat f | shasum", "shasum < f"),
+            ("cat f | shasum -a 256", "shasum -a 256 < f"),
+            ("cat 'my file' | sha256sum", "sha256sum < 'my file'"),
+            ("cat f | sha1sum", "sha1sum < f"),
+            ("cat f | md5sum", "md5sum < f"),
+            ("cat f | md5 -q", "md5 -q < f"),
+            ("cat f | base64", "base64 < f"),
+            ("cat f | base64 -d", "base64 -d < f"),
+            ("cat f | base64 -b 76", "base64 -b 76 < f"),
+            ("cat f | xxd", "xxd < f"),
+            ("cat f | xxd -p -c 16", "xxd -p -c 16 < f"),
+            ("cat f | od -c", "od -c < f"),
+            ("cat f | od -A x -t x1", "od -A x -t x1 < f"),
+            ("cat f | shasum > sums", "shasum > sums < f"),
             ("cat f | tr -d '\\r'", "tr -d '\\r' < f"),
             ("cat f | tr -s ' '", "tr -s ' ' < f"),
             ("cat f | tr -cd a-z", "tr -cd a-z < f"),
@@ -371,6 +417,20 @@ mod tests {
     #[test]
     fn stays_silent_on_flags_that_change_output() {
         let cases = [
+            "cat f | shasum f",
+            "cat f | shasum -c",
+            "cat f | shasum --tag",
+            "cat f | sha256sum -c sums",
+            "cat f | md5 -s x",
+            "cat f | base64 -i f",
+            "cat f | base64 -o out",
+            "cat f | base64 --decode",
+            "cat f | xxd -i",
+            "cat f | xxd -r",
+            "cat f | xxd f",
+            "cat f | xxd - out",
+            "cat f | od f",
+            "cat f | od -v",
             "cat f | grep -H x",
             "cat f | grep -l x",
             "cat f | grep -L x",
@@ -404,6 +464,10 @@ mod tests {
             (
                 "cat f | wc -l",
                 "wc can read the file through <, no need for cat.",
+            ),
+            (
+                "cat f | shasum",
+                "shasum can read the file through <, no need for cat.",
             ),
         ];
         assert_explains(check, &cases);
