@@ -78,19 +78,23 @@ fn useless_cat_into_checksum_and_dump_tools_matches_the_original() {
         "cat app.log | od -c",
         "cat app.log | od -A x -t x1 -N 16",
     ];
-    // md5 is BSD only and xxd comes with vim, so tools that are missing are skipped.
+    // md5 is BSD only and xxd comes with vim; every other tool must be installed.
     let available: Vec<&str> = originals
         .into_iter()
         .filter(|original| {
             let tool = original
                 .split(" | ")
                 .nth(1)
-                .and_then(|stage| stage.split(' ').next());
-            let probe = format!("command -v {}", tool.expect("a second stage"));
-            sh(&dir, &probe).status.success()
+                .and_then(|stage| stage.split(' ').next())
+                .expect("a second stage");
+            let installed = sh(&dir, &format!("command -v {tool}")).status.success();
+            assert!(
+                installed || ["md5", "xxd"].contains(&tool),
+                "{tool} is missing"
+            );
+            installed
         })
         .collect();
-    assert!(available.len() >= 10, "{available:?}");
     assert_same_output(&dir, &available);
     assert!(sh(&dir, "base64 < app.log > encoded").status.success());
     assert_same_output(&dir, &["cat encoded | base64 -d"]);
