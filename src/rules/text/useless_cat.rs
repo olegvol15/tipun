@@ -163,14 +163,12 @@ fn file_input(command: &Command) -> Option<FileInput> {
 }
 
 // Commands started by system() or `cmd | getline` share awk's stdin and get a different part of it
-// from a pipe than from a file. `print > f` and `print | cmd` may write the input file itself.
+// from a pipe than from a file. `print > f` and `print | cmd` may write the input file itself; any
+// `>` or `|` after the first print counts, since strings can hide where a statement ends.
 fn is_plain_awk(program: &str) -> bool {
-    let redirects_print = program.match_indices("print").any(|(i, _)| {
-        program[i..]
-            .split([';', '}', '\n'])
-            .next()
-            .is_some_and(|statement| statement.contains(['>', '|']))
-    });
+    let redirects_print = program
+        .find("print")
+        .is_some_and(|i| program[i..].contains(['>', '|']));
     !redirects_print && !program.contains("system") && !program.contains("getline")
 }
 
@@ -478,6 +476,9 @@ mod tests {
             "cat f | awk '{printf \"%s\", $1 > \"f\"}'",
             "cat f | awk '{print | \"sort\"}'",
             "cat f | awk '{print $1 | \"tee f\"}'",
+            "cat f | awk 'NR == 1 {print \"changed;\" > \"f\"} {print}'",
+            "cat f | awk 'NR == 1 {print \"changed}\" > \"f\"} {print}'",
+            "cat f | awk '{print $1} END {if (NR > 1) print NR}'",
             "cat f | awk '{system(\"head -n 1\")}'",
             "cat f | awk '{\"date\" | getline d; print d}'",
             "cat f | awk --posix '{print}'",

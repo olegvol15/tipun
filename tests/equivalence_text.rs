@@ -124,6 +124,10 @@ fn useless_cat_into_awk_and_jq_matches_the_original() {
             "cat app.log | awk '{print > \"copy.log\"}'",
             "awk '{print > \"copy.log\"}' < app.log",
         ),
+        (
+            "cat app.log | awk '{print \"a;\" > \"copy.log\"}'",
+            "awk '{print \"a;\" > \"copy.log\"}' < app.log",
+        ),
     ];
     for (original, rewrite) in excluded {
         assert_eq!(suggest(original), None, "{original:?}");
