@@ -60,6 +60,14 @@ const OD: Spec = Spec {
     flags: "bcdox",
     with_value: "AjNt",
 };
+const AWK: Spec = Spec {
+    flags: "",
+    with_value: "Fv",
+};
+const JQ: Spec = Spec {
+    flags: "acejrsS",
+    with_value: "",
+};
 
 enum FileInput {
     Operand,
@@ -129,6 +137,8 @@ fn file_input(command: &Command) -> Option<FileInput> {
         "base64" => &BASE64,
         "xxd" => &XXD,
         "od" => &OD,
+        "awk" => &AWK,
+        "jq" => &JQ,
         _ => return None,
     };
     let args = args::split(&command.args, spec)?;
@@ -140,6 +150,11 @@ fn file_input(command: &Command) -> Option<FileInput> {
         "tr" => (1..=2).contains(&operands),
         "cut" => operands == 0 && args.flags.iter().any(|flag| "bcf".contains(*flag)),
         "sed" => matches!(args.operands.as_slice(), [script] if is_plain_sed(&script.value)),
+        // Commands started by system() or `cmd | getline` share awk's stdin, and get a different
+        // part of it from a pipe than from a file.
+        "awk" => matches!(args.operands.as_slice(), [program]
+            if !program.value.contains("system") && !program.value.contains("getline")),
+        "jq" => operands == 1,
         _ => operands == 0,
     };
     // A file operand would print its name (shasum, md5sum) or change the output (xxd -i).
@@ -271,6 +286,20 @@ mod tests {
             ("cat f | od -c", "od -c < f"),
             ("cat f | od -A x -t x1", "od -A x -t x1 < f"),
             ("cat f | shasum > sums", "shasum > sums < f"),
+            ("cat f | awk '{print $1}'", "awk '{print $1}' < f"),
+            ("cat f | awk -F, '{print $2}'", "awk -F, '{print $2}' < f"),
+            (
+                "cat f | awk -F ' ' -v n=2 '$2 == n'",
+                "awk -F ' ' -v n=2 '$2 == n' < f",
+            ),
+            ("cat f | awk 'END {print NR}'", "awk 'END {print NR}' < f"),
+            (
+                "cat 'my file' | awk '{print | \"sort\"}'",
+                "awk '{print | \"sort\"}' < 'my file'",
+            ),
+            ("cat f | jq .name", "jq .name < f"),
+            ("cat f | jq -r '.[] | .id'", "jq -r '.[] | .id' < f"),
+            ("cat f | jq -cs .", "jq -cs . < f"),
             ("cat f | tr -d '\\r'", "tr -d '\\r' < f"),
             ("cat f | tr -s ' '", "tr -s ' ' < f"),
             ("cat f | tr -cd a-z", "tr -cd a-z < f"),
@@ -431,6 +460,18 @@ mod tests {
             "cat f | xxd - out",
             "cat f | od f",
             "cat f | od -v",
+            "cat f | awk",
+            "cat f | awk '{print}' g",
+            "cat f | awk '{print}' n=1",
+            "cat f | awk -f prog.awk",
+            "cat f | awk '{system(\"head -n 1\")}'",
+            "cat f | awk '{\"date\" | getline d; print d}'",
+            "cat f | awk --posix '{print}'",
+            "cat f | jq",
+            "cat f | jq . g",
+            "cat f | jq -n 'input'",
+            "cat f | jq --arg k v '.[$k]'",
+            "cat f | jq -f prog.jq",
             "cat f | grep -H x",
             "cat f | grep -l x",
             "cat f | grep -L x",
@@ -468,6 +509,10 @@ mod tests {
             (
                 "cat f | shasum",
                 "shasum can read the file through <, no need for cat.",
+            ),
+            (
+                "cat f | awk '{print $1}'",
+                "awk can read the file through <, no need for cat.",
             ),
         ];
         assert_explains(check, &cases);
