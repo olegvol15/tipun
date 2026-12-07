@@ -150,10 +150,7 @@ fn file_input(command: &Command) -> Option<FileInput> {
         "tr" => (1..=2).contains(&operands),
         "cut" => operands == 0 && args.flags.iter().any(|flag| "bcf".contains(*flag)),
         "sed" => matches!(args.operands.as_slice(), [script] if is_plain_sed(&script.value)),
-        // Commands started by system() or `cmd | getline` share awk's stdin, and get a different
-        // part of it from a pipe than from a file.
-        "awk" => matches!(args.operands.as_slice(), [program]
-            if !program.value.contains("system") && !program.value.contains("getline")),
+        "awk" => matches!(args.operands.as_slice(), [program] if is_plain_awk(&program.value)),
         "jq" => operands == 1,
         _ => operands == 0,
     };
@@ -163,6 +160,18 @@ fn file_input(command: &Command) -> Option<FileInput> {
         _ => FileInput::Redirect,
     };
     fits.then_some(input)
+}
+
+// Commands started by system() or `cmd | getline` share awk's stdin and get a different part of it
+// from a pipe than from a file. `print > f` and `print | cmd` may write the input file itself.
+fn is_plain_awk(program: &str) -> bool {
+    let redirects_print = program.match_indices("print").any(|(i, _)| {
+        program[i..]
+            .split([';', '}', '\n'])
+            .next()
+            .is_some_and(|statement| statement.contains(['>', '|']))
+    });
+    !redirects_print && !program.contains("system") && !program.contains("getline")
 }
 
 // One s, p, d, q or = command. Others read or write files that can be /dev/stdin (r, R, w),
@@ -294,8 +303,8 @@ mod tests {
             ),
             ("cat f | awk 'END {print NR}'", "awk 'END {print NR}' < f"),
             (
-                "cat 'my file' | awk '{print | \"sort\"}'",
-                "awk '{print | \"sort\"}' < 'my file'",
+                "cat 'my file' | awk '$2 > 5 && $3 != 1 {print $1; n++} END {print n}'",
+                "awk '$2 > 5 && $3 != 1 {print $1; n++} END {print n}' < 'my file'",
             ),
             ("cat f | jq .name", "jq .name < f"),
             ("cat f | jq -r '.[] | .id'", "jq -r '.[] | .id' < f"),
@@ -464,6 +473,11 @@ mod tests {
             "cat f | awk '{print}' g",
             "cat f | awk '{print}' n=1",
             "cat f | awk -f prog.awk",
+            "cat f | awk '{print > \"f\"}'",
+            "cat f | awk '{print >> out}'",
+            "cat f | awk '{printf \"%s\", $1 > \"f\"}'",
+            "cat f | awk '{print | \"sort\"}'",
+            "cat f | awk '{print $1 | \"tee f\"}'",
             "cat f | awk '{system(\"head -n 1\")}'",
             "cat f | awk '{\"date\" | getline d; print d}'",
             "cat f | awk --posix '{print}'",

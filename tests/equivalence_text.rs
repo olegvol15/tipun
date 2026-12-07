@@ -112,13 +112,19 @@ fn useless_cat_into_awk_and_jq_matches_the_original() {
         "cat numbers.txt | awk '{s += $1} END {print s, NR}'",
         "cat app.log | awk -v w=warn '$1 == w'",
         "cat app.log | awk '{print FILENAME \":\" FNR}'",
-        "cat 'my file.txt' | awk '{print | \"sort -r\"}'",
+        "cat app.log | awk '$2 > 2 {print $2}'",
     ];
     assert_same_output(&dir, &originals);
-    let excluded = [(
-        "cat app.log | awk 'NR == 1 {system(\"head -n 1\")}'",
-        "awk 'NR == 1 {system(\"head -n 1\")}' < app.log",
-    )];
+    let excluded = [
+        (
+            "cat app.log | awk 'NR == 1 {system(\"head -n 1\")}'",
+            "awk 'NR == 1 {system(\"head -n 1\")}' < app.log",
+        ),
+        (
+            "cat app.log | awk '{print > \"copy.log\"}'",
+            "awk '{print > \"copy.log\"}' < app.log",
+        ),
+    ];
     for (original, rewrite) in excluded {
         assert_eq!(suggest(original), None, "{original:?}");
         assert_eq!(sh(&dir, rewrite).status.code(), Some(0), "{rewrite:?}");
