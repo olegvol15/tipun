@@ -102,6 +102,51 @@ fn useless_cat_into_checksum_and_dump_tools_matches_the_original() {
 }
 
 #[test]
+fn useless_cat_into_awk_and_jq_matches_the_original() {
+    let dir = fixtures("useless-cat-awk-jq");
+    let records = "{\"name\":\"x\",\"n\":1}\n{\"name\":\"y\",\"n\":2}\n";
+    fs::write(dir.join("records.json"), records).expect("write records.json");
+    let originals = [
+        "cat app.log | awk '{print $1}'",
+        "cat app.log | awk -F ' ' '{print $2, NF}'",
+        "cat numbers.txt | awk '{s += $1} END {print s, NR}'",
+        "cat app.log | awk -v w=warn '$1 == w'",
+        "cat app.log | awk '{print FILENAME \":\" FNR}'",
+        "cat app.log | awk '$2 > 2 {print $2}'",
+    ];
+    assert_same_output(&dir, &originals);
+    let excluded = [
+        (
+            "cat app.log | awk 'NR == 1 {system(\"head -n 1\")}'",
+            "awk 'NR == 1 {system(\"head -n 1\")}' < app.log",
+        ),
+        (
+            "cat app.log | awk '{print > \"copy.log\"}'",
+            "awk '{print > \"copy.log\"}' < app.log",
+        ),
+        (
+            "cat app.log | awk '{print \"a;\" > \"copy.log\"}'",
+            "awk '{print \"a;\" > \"copy.log\"}' < app.log",
+        ),
+    ];
+    for (original, rewrite) in excluded {
+        assert_eq!(suggest(original), None, "{original:?}");
+        assert_eq!(sh(&dir, rewrite).status.code(), Some(0), "{rewrite:?}");
+    }
+    // jq is not part of the base system everywhere.
+    if sh(&dir, "command -v jq").status.success() {
+        let originals = [
+            "cat records.json | jq .name",
+            "cat records.json | jq -r .name",
+            "cat records.json | jq -cs 'map(.n)'",
+            "cat records.json | jq input_filename",
+        ];
+        assert_same_output(&dir, &originals);
+    }
+    fs::remove_dir_all(dir).expect("remove fixture dir");
+}
+
+#[test]
 fn suggestions_with_redirects_write_the_same_files() {
     let originals = [
         "cat app.log | grep ERROR > errors.txt",

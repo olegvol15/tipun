@@ -60,6 +60,14 @@ const OD: Spec = Spec {
     flags: "bcdox",
     with_value: "AjNt",
 };
+const AWK: Spec = Spec {
+    flags: "",
+    with_value: "Fv",
+};
+const JQ: Spec = Spec {
+    flags: "acejrsS",
+    with_value: "",
+};
 
 enum FileInput {
     Operand,
@@ -129,6 +137,8 @@ fn file_input(command: &Command) -> Option<FileInput> {
         "base64" => &BASE64,
         "xxd" => &XXD,
         "od" => &OD,
+        "awk" => &AWK,
+        "jq" => &JQ,
         _ => return None,
     };
     let args = args::split(&command.args, spec)?;
@@ -140,6 +150,14 @@ fn file_input(command: &Command) -> Option<FileInput> {
         "tr" => (1..=2).contains(&operands),
         "cut" => operands == 0 && args.flags.iter().any(|flag| "bcf".contains(*flag)),
         "sed" => matches!(args.operands.as_slice(), [script] if is_plain_sed(&script.value)),
+        "awk" => {
+            matches!(args.operands.as_slice(), [program] if is_plain_awk(&program.value))
+                && !command
+                    .args
+                    .iter()
+                    .any(|arg| changes_awk_inputs(&arg.value))
+        }
+        "jq" => operands == 1,
         _ => operands == 0,
     };
     // A file operand would print its name (shasum, md5sum) or change the output (xxd -i).
@@ -148,6 +166,28 @@ fn file_input(command: &Command) -> Option<FileInput> {
         _ => FileInput::Redirect,
     };
     fits.then_some(input)
+}
+
+// Commands started by system() or `cmd | getline` share awk's stdin and get a different part of it
+// from a pipe than from a file. `print > f` and `print | cmd` may write the input file itself; any
+// `>` or `|` after the first print counts, since strings can hide where a statement ends. GNU awk's
+// `@name()` calls a function whose name can come from -v, and `@include` loads other code.
+fn is_plain_awk(program: &str) -> bool {
+    let redirects_print = program
+        .find("print")
+        .is_some_and(|i| program[i..].contains(['>', '|']));
+    !redirects_print
+        && !program.contains('@')
+        && !program.contains("system")
+        && !program.contains("getline")
+}
+
+// ARGV and ARGC, set in the program, through -v or through GNU awk's SYMTAB, can make awk open
+// /dev/stdin again, which rereads a file but finds a consumed pipe empty.
+fn changes_awk_inputs(arg: &str) -> bool {
+    ["ARGV", "ARGC", "SYMTAB"]
+        .iter()
+        .any(|name| arg.contains(name))
 }
 
 // One s, p, d, q or = command. Others read or write files that can be /dev/stdin (r, R, w),
@@ -271,6 +311,20 @@ mod tests {
             ("cat f | od -c", "od -c < f"),
             ("cat f | od -A x -t x1", "od -A x -t x1 < f"),
             ("cat f | shasum > sums", "shasum > sums < f"),
+            ("cat f | awk '{print $1}'", "awk '{print $1}' < f"),
+            ("cat f | awk -F, '{print $2}'", "awk -F, '{print $2}' < f"),
+            (
+                "cat f | awk -F ' ' -v n=2 '$2 == n'",
+                "awk -F ' ' -v n=2 '$2 == n' < f",
+            ),
+            ("cat f | awk 'END {print NR}'", "awk 'END {print NR}' < f"),
+            (
+                "cat 'my file' | awk '$2 > 5 && $3 != 1 {print $1; n++} END {print n}'",
+                "awk '$2 > 5 && $3 != 1 {print $1; n++} END {print n}' < 'my file'",
+            ),
+            ("cat f | jq .name", "jq .name < f"),
+            ("cat f | jq -r '.[] | .id'", "jq -r '.[] | .id' < f"),
+            ("cat f | jq -cs .", "jq -cs . < f"),
             ("cat f | tr -d '\\r'", "tr -d '\\r' < f"),
             ("cat f | tr -s ' '", "tr -s ' ' < f"),
             ("cat f | tr -cd a-z", "tr -cd a-z < f"),
@@ -431,6 +485,31 @@ mod tests {
             "cat f | xxd - out",
             "cat f | od f",
             "cat f | od -v",
+            "cat f | awk",
+            "cat f | awk '{print}' g",
+            "cat f | awk '{print}' n=1",
+            "cat f | awk -f prog.awk",
+            "cat f | awk '{print > \"f\"}'",
+            "cat f | awk '{print >> out}'",
+            "cat f | awk '{printf \"%s\", $1 > \"f\"}'",
+            "cat f | awk '{print | \"sort\"}'",
+            "cat f | awk '{print $1 | \"tee f\"}'",
+            "cat f | awk 'NR == 1 {print \"changed;\" > \"f\"} {print}'",
+            "cat f | awk 'NR == 1 {print \"changed}\" > \"f\"} {print}'",
+            "cat f | awk '{print $1} END {if (NR > 1) print NR}'",
+            "cat f | awk -v fn=system 'BEGIN {@fn(\"cat\")}'",
+            "cat f | awk '@include \"lib\"; {print}'",
+            "cat f | awk '{system(\"head -n 1\")}'",
+            "cat f | awk 'BEGIN {ARGC=3; ARGV[1]=ARGV[2]=\"/dev/stdin\"} {print}'",
+            "cat f | awk -v ARGC=2 '{print}'",
+            "cat f | awk 'BEGIN {SYMTAB[\"AR\" \"GC\"]=3} {print}'",
+            "cat f | awk '{\"date\" | getline d; print d}'",
+            "cat f | awk --posix '{print}'",
+            "cat f | jq",
+            "cat f | jq . g",
+            "cat f | jq -n 'input'",
+            "cat f | jq --arg k v '.[$k]'",
+            "cat f | jq -f prog.jq",
             "cat f | grep -H x",
             "cat f | grep -l x",
             "cat f | grep -L x",
@@ -468,6 +547,10 @@ mod tests {
             (
                 "cat f | shasum",
                 "shasum can read the file through <, no need for cat.",
+            ),
+            (
+                "cat f | awk '{print $1}'",
+                "awk can read the file through <, no need for cat.",
             ),
         ];
         assert_explains(check, &cases);
