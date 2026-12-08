@@ -182,10 +182,12 @@ fn is_plain_awk(program: &str) -> bool {
         && !program.contains("getline")
 }
 
-// ARGV and ARGC, set in the program or through -v, can make awk open /dev/stdin again, which
-// rereads a file but finds a consumed pipe empty.
+// ARGV and ARGC, set in the program, through -v or through GNU awk's SYMTAB, can make awk open
+// /dev/stdin again, which rereads a file but finds a consumed pipe empty.
 fn changes_awk_inputs(arg: &str) -> bool {
-    arg.contains("ARGV") || arg.contains("ARGC")
+    ["ARGV", "ARGC", "SYMTAB"]
+        .iter()
+        .any(|name| arg.contains(name))
 }
 
 // One s, p, d, q or = command. Others read or write files that can be /dev/stdin (r, R, w),
@@ -500,6 +502,7 @@ mod tests {
             "cat f | awk '{system(\"head -n 1\")}'",
             "cat f | awk 'BEGIN {ARGC=3; ARGV[1]=ARGV[2]=\"/dev/stdin\"} {print}'",
             "cat f | awk -v ARGC=2 '{print}'",
+            "cat f | awk 'BEGIN {SYMTAB[\"AR\" \"GC\"]=3} {print}'",
             "cat f | awk '{\"date\" | getline d; print d}'",
             "cat f | awk --posix '{print}'",
             "cat f | jq",
