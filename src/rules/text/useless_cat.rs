@@ -150,7 +150,13 @@ fn file_input(command: &Command) -> Option<FileInput> {
         "tr" => (1..=2).contains(&operands),
         "cut" => operands == 0 && args.flags.iter().any(|flag| "bcf".contains(*flag)),
         "sed" => matches!(args.operands.as_slice(), [script] if is_plain_sed(&script.value)),
-        "awk" => matches!(args.operands.as_slice(), [program] if is_plain_awk(&program.value)),
+        "awk" => {
+            matches!(args.operands.as_slice(), [program] if is_plain_awk(&program.value))
+                && !command
+                    .args
+                    .iter()
+                    .any(|arg| changes_awk_inputs(&arg.value))
+        }
         "jq" => operands == 1,
         _ => operands == 0,
     };
@@ -174,6 +180,12 @@ fn is_plain_awk(program: &str) -> bool {
         && !program.contains('@')
         && !program.contains("system")
         && !program.contains("getline")
+}
+
+// ARGV and ARGC, set in the program or through -v, can make awk open /dev/stdin again, which
+// rereads a file but finds a consumed pipe empty.
+fn changes_awk_inputs(arg: &str) -> bool {
+    arg.contains("ARGV") || arg.contains("ARGC")
 }
 
 // One s, p, d, q or = command. Others read or write files that can be /dev/stdin (r, R, w),
@@ -486,6 +498,8 @@ mod tests {
             "cat f | awk -v fn=system 'BEGIN {@fn(\"cat\")}'",
             "cat f | awk '@include \"lib\"; {print}'",
             "cat f | awk '{system(\"head -n 1\")}'",
+            "cat f | awk 'BEGIN {ARGC=3; ARGV[1]=ARGV[2]=\"/dev/stdin\"} {print}'",
+            "cat f | awk -v ARGC=2 '{print}'",
             "cat f | awk '{\"date\" | getline d; print d}'",
             "cat f | awk --posix '{print}'",
             "cat f | jq",
