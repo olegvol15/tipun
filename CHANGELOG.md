@@ -4,6 +4,22 @@ All notable changes to tipun are documented in this file. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and tipun follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.6] - 2026-12-13
+
+### Added
+
+- `egrep 'a|b' file` -> `grep -E 'a|b' file`, and `fgrep` -> `grep -F`.
+- `cat file | shasum` -> `shasum < file`, also for `sha1sum`, `sha256sum`, `md5sum`, `md5`,
+  `base64`, `xxd` and `od`.
+- `cat file | awk '{print $1}'` -> `awk '{print $1}' < file`, and `cat file | jq .name` ->
+  `jq .name < file`. awk programs that run commands, redirect output or change their input list
+  get no tip.
+
+### Changed
+
+- The zsh hook passes your aliases to tipun, as the bash hook already did. A tip that runs a
+  command you did not type (`egrep` -> `grep -E`) is shown only when that command is not an alias.
+
 ## [0.1.5] - 2026-12-03
 
 ### Added
