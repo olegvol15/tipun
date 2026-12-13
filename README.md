@@ -38,6 +38,7 @@ Early development, zsh and bash. tipun knows a small set of rewrites:
 |---|---|
 | `cat file \| grep x` | `grep x file` |
 | `cat file \| wc -l`, `cat file \| shasum` | `wc -l < file`, `shasum < file` |
+| `cat file \| awk '{print $1}'`, `cat file \| jq .name` | `awk '{print $1}' < file`, `jq .name < file` |
 | `sort file \| uniq` | `sort -u file` |
 | `grep x file \| wc -l` | `grep -c x file` |
 | `grep x file \| head -n 5` | `grep -m 5 x file` |
