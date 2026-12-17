@@ -417,6 +417,8 @@ mod tests {
             "grep x f > ./f",
             "grep x f > dir/f",
             "grep x dir/f > f",
+            "grep x ~/f > f",
+            "grep x f > ~/f",
             "grep x f > f/",
             "grep x f > ../out",
             "grep x f > logs/../out",

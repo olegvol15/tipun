@@ -4,7 +4,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::process::Command;
 
-use common::{assert_same_files, assert_same_output, fixtures, sh, suggest};
+use common::{assert_same_files, assert_same_output, files, fixtures, sh, suggest};
 
 #[test]
 fn bundled_flags_read_the_same() {
@@ -163,4 +163,38 @@ fn mkdir_p_parents_differ_under_a_umask_without_owner_write() {
         fs::remove_dir_all(&dir).expect("remove fixture dir");
     }
     assert_eq!(modes, [0o477, 0o777]);
+}
+
+#[test]
+fn suggestions_keep_the_home_directory() {
+    let originals = [
+        "cat ~/app.log | grep ERROR",
+        "cat ~/'my file.txt' | sort | uniq",
+        "grep -i -v error ~/app.log",
+        "mkdir ~/a && mkdir ~/a/b",
+        "touch ~/x && touch ~/y",
+        "cat ~/app.log | grep ERROR > ~/errors.txt",
+    ];
+    for (i, original) in originals.iter().enumerate() {
+        let Some(suggestion) = suggest(original) else {
+            panic!("tipun must suggest a rewrite for {original:?}");
+        };
+        let before = fixtures(&format!("home-original-{i}"));
+        let after = fixtures(&format!("home-suggestion-{i}"));
+        let expected = sh(&before, &format!("HOME=\"$PWD\"; {original}"));
+        let actual = sh(&after, &format!("HOME=\"$PWD\"; {suggestion}"));
+        assert_eq!(expected.status.code(), Some(0), "original: {original:?}");
+        assert_eq!(actual.status.code(), Some(0), "suggestion: {suggestion:?}");
+        assert_eq!(
+            actual.stdout, expected.stdout,
+            "{original:?} vs {suggestion:?}"
+        );
+        assert_eq!(
+            files(&after),
+            files(&before),
+            "{original:?} vs {suggestion:?}"
+        );
+        fs::remove_dir_all(before).expect("remove fixture dir");
+        fs::remove_dir_all(after).expect("remove fixture dir");
+    }
 }
