@@ -141,6 +141,11 @@ fn lex_word(chars: &mut Chars) -> Result<Word, LexError> {
                 lex_quoted(chars, c, &mut raw, &mut value)?;
             }
             '=' if raw.is_empty() => return Err(LexError::Unsupported),
+            '~' if raw.is_empty() && is_home(chars) => {
+                chars.next();
+                raw.push(c);
+                value.push(c);
+            }
             _ if is_word_char(c) => {
                 chars.next();
                 raw.push(c);
@@ -149,7 +154,22 @@ fn lex_word(chars: &mut Chars) -> Result<Word, LexError> {
             _ => return Err(LexError::Unsupported),
         }
     }
+    // A quoted `~` is a literal name, but its value would read like the home directory.
+    if value.starts_with('~') && !raw.starts_with('~') {
+        return Err(LexError::Unsupported);
+    }
     Ok(Word { raw, value })
+}
+
+// Only `~` and `~/...` mean the home directory in every shell; `~user`, `~+` and `~-` are other
+// directories, and zsh's EXTENDED_GLOB makes `~` inside a word a pattern operator.
+fn is_home(chars: &Chars) -> bool {
+    let mut ahead = chars.clone();
+    ahead.next();
+    matches!(
+        ahead.peek(),
+        None | Some((_, '/' | ' ' | '\t' | '|' | '&' | '<' | '>'))
+    )
 }
 
 fn lex_quoted(
@@ -334,6 +354,21 @@ mod tests {
                 "head -n 2 f",
                 vec![plain("head"), plain("-n"), plain("2"), plain("f")],
             ),
+            ("cd ~", vec![plain("cd"), plain("~")]),
+            (
+                "rm -r ~/tmp/x",
+                vec![plain("rm"), plain("-r"), plain("~/tmp/x")],
+            ),
+            ("ls ~/'a b'", vec![plain("ls"), w("~/'a b'", "~/a b")]),
+            (
+                "ls ~|wc",
+                vec![plain("ls"), plain("~"), Token::Pipe, plain("wc")],
+            ),
+            (
+                "ls > ~/out",
+                vec![plain("ls"), r(Redirect::Out { fd: None }), plain("~/out")],
+            ),
+            ("~/bin/run", vec![plain("~/bin/run")]),
         ];
         for (input, expected) in cases {
             assert_eq!(lex(input), Ok(expected), "input: {input:?}");
@@ -353,6 +388,18 @@ mod tests {
             ("ls 2>&1& b", Unsupported),
             ("a || b", Unsupported),
             ("echo =ls", Unsupported),
+            ("ls ~root", Unsupported),
+            ("ls ~+", Unsupported),
+            ("ls ~-", Unsupported),
+            ("ls ~:x", Unsupported),
+            ("ls ~'/x'", Unsupported),
+            ("ls '~'/x", Unsupported),
+            ("ls \"~\"", Unsupported),
+            ("ls ''~", Unsupported),
+            ("ls a/~", Unsupported),
+            ("ls ~/a~b", Unsupported),
+            ("ls ~~", Unsupported),
+            ("ls x=~/a", Unsupported),
             ("echo \"$HOME\"", Unsupported),
             ("echo \"`date`\"", Unsupported),
             ("echo \"a\\b\"", Unsupported),
