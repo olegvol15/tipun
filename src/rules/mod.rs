@@ -261,7 +261,9 @@ fn file_name(path: &str) -> Option<&str> {
 // collapsing it is only correct without symlinks.
 fn is_process_dependent(path: &str) -> bool {
     let Some(rest) = path.strip_prefix('/') else {
-        return false;
+        // Enough `..` reach the root from any directory, home included.
+        let parts: Vec<&str> = path.split('/').collect();
+        return parts.contains(&"..") && parts.iter().any(|part| matches!(*part, "proc" | "dev"));
     };
     let parts: Vec<&str> = rest
         .split('/')
