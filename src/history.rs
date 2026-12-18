@@ -3,12 +3,33 @@ use crate::Shell;
 pub fn entries(bytes: &[u8], shell: &Shell) -> Vec<String> {
     match shell {
         Shell::Zsh => zsh_entries(&String::from_utf8_lossy(&unmetafy(bytes))),
-        Shell::Bash => String::from_utf8_lossy(bytes)
-            .lines()
-            .filter(|line| !line.trim().is_empty() && !is_timestamp(line))
-            .map(str::to_string)
-            .collect(),
+        Shell::Bash => bash_entries(&String::from_utf8_lossy(bytes)),
     }
+}
+
+// With timestamps, bash writes a multi-line command (a here-document) as several lines after
+// one `#ts` line, so an entry runs to the next timestamp.
+fn bash_entries(text: &str) -> Vec<String> {
+    let mut entries = Vec::new();
+    let mut current: Option<String> = None;
+    for line in text.lines() {
+        if is_timestamp(line) {
+            entries.extend(current.replace(String::new()));
+            continue;
+        }
+        match &mut current {
+            Some(entry) => {
+                if !entry.is_empty() {
+                    entry.push('\n');
+                }
+                entry.push_str(line);
+            }
+            None => entries.push(line.to_string()),
+        }
+    }
+    entries.extend(current);
+    entries.retain(|entry| !entry.trim().is_empty());
+    entries
 }
 
 fn zsh_entries(text: &str) -> Vec<String> {
@@ -112,6 +133,11 @@ mod tests {
             (b"# a comment\n", vec!["# a comment"]),
             ("echo \u{443}\n".as_bytes(), vec!["echo \u{443}"]),
             (b"echo a\\\n", vec!["echo a\\"]),
+            (
+                b"#1700000000\ncat <<EOF\ncat f | grep x\nEOF\n#1700000001\nls\n",
+                vec!["cat <<EOF\ncat f | grep x\nEOF", "ls"],
+            ),
+            (b"old\n#1700000000\n\n#1700000001\nls\n", vec!["old", "ls"]),
         ];
         for (input, expected) in cases {
             assert_eq!(entries(input, &Shell::Bash), expected, "input: {input:?}");

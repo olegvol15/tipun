@@ -77,8 +77,9 @@ pub fn render(report: &Report, source: &str) -> String {
         .unwrap_or(0);
     let _ = writeln!(
         out,
-        "{} in {source}, tipun can read {} ({percent}%).",
+        "{} in {}, tipun can read {} ({percent}%).",
         count(report.commands),
+        visible(source),
         report.readable
     );
     let tipped: usize = report.tips.iter().map(|tip| tip.count).sum();
@@ -94,10 +95,17 @@ pub fn render(report: &Report, source: &str) -> String {
     if !report.names.is_empty() {
         let _ = writeln!(out, "\nMost used commands:");
         for (name, count) in &report.names {
-            let _ = writeln!(out, "{count:>6}  {name}");
+            let _ = writeln!(out, "{count:>6}  {}", visible(name));
         }
     }
     out
+}
+
+// Names come from entries the parser may have rejected, so they can hold escape sequences.
+fn visible(text: &str) -> String {
+    text.chars()
+        .map(|c| if crate::lexer::is_hidden(c) { '?' } else { c })
+        .collect()
 }
 
 fn count(commands: usize) -> String {
@@ -182,6 +190,21 @@ mod tests {
              Most used commands:\n     \
              1  cat\n     \
              1  ls\n"
+        );
+    }
+
+    #[test]
+    fn hides_terminal_controls() {
+        let report = summarize(&entries(&["\u{1b}]52;c;eA==\u{7}x", "a\u{202e}b"]));
+        assert_eq!(
+            render(&report, "h\u{1b}[2J"),
+            "2 commands in h?[2J, tipun can read 0 (0%).\n\
+             \n\
+             No command here gets a tip.\n\
+             \n\
+             Most used commands:\n     \
+             1  ?]52;c;eA==?x\n     \
+             1  a?b\n"
         );
     }
 

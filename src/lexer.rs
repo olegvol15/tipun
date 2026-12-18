@@ -203,7 +203,7 @@ fn is_word_char(c: char) -> bool {
 
 // The suggestion is printed to the terminal, so escape sequences and bidi overrides could
 // rewrite what the user sees.
-fn is_hidden(c: char) -> bool {
+pub(crate) fn is_hidden(c: char) -> bool {
     c.is_control()
         || matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
