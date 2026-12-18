@@ -12,7 +12,7 @@ pub fn entries(bytes: &[u8], shell: &Shell) -> Vec<String> {
 fn bash_entries(text: &str) -> Vec<String> {
     let mut entries = Vec::new();
     let mut current: Option<String> = None;
-    for line in text.lines() {
+    for line in lines(text) {
         if is_timestamp(line) {
             entries.extend(current.replace(String::new()));
             continue;
@@ -35,7 +35,7 @@ fn bash_entries(text: &str) -> Vec<String> {
 fn zsh_entries(text: &str) -> Vec<String> {
     let mut entries = Vec::new();
     let mut current = String::new();
-    for line in text.lines() {
+    for line in lines(text) {
         let line = if current.is_empty() {
             strip_extended(line)
         } else {
@@ -89,6 +89,11 @@ fn strip_extended(line: &str) -> &str {
     if is_stamp { command } else { line }
 }
 
+// Unlike str::lines, keeps a carriage return the command itself ends with.
+fn lines(text: &str) -> impl Iterator<Item = &str> {
+    text.strip_suffix('\n').unwrap_or(text).split('\n')
+}
+
 fn is_timestamp(line: &str) -> bool {
     line.strip_prefix('#').is_some_and(is_number)
 }
@@ -116,6 +121,7 @@ mod tests {
             ("cd ~/папка\n".as_bytes(), vec!["cd ~/папка"]),
             (b"echo \xd1\x83\xa3\n", vec!["echo \u{443}"]),
             (b"tail\\", vec!["tail"]),
+            (b"cat f | grep x\r\n", vec!["cat f | grep x\r"]),
         ];
         for (input, expected) in cases {
             assert_eq!(entries(input, &Shell::Zsh), expected, "input: {input:?}");
@@ -138,6 +144,7 @@ mod tests {
                 vec!["cat <<EOF\ncat f | grep x\nEOF", "ls"],
             ),
             (b"old\n#1700000000\n\n#1700000001\nls\n", vec!["old", "ls"]),
+            (b"cat f | grep x\r\n", vec!["cat f | grep x\r"]),
         ];
         for (input, expected) in cases {
             assert_eq!(entries(input, &Shell::Bash), expected, "input: {input:?}");
