@@ -28,6 +28,10 @@ pub fn summarize(entries: &[String]) -> Report {
         if let Some(name) = entry.split_whitespace().next() {
             *names.entry(name).or_default() += 1;
         }
+        // History is decoded lossily; a replaced byte would change a file name in the tip.
+        if entry.contains(char::REPLACEMENT_CHARACTER) {
+            continue;
+        }
         let Some(chain) = crate::parse(entry) else {
             continue;
         };
@@ -132,8 +136,9 @@ mod tests {
             "git status",
             "echo $HOME",
             "egrep x f",
+            "cat \u{fffd} | grep x",
         ]));
-        assert_eq!(report.commands, 6);
+        assert_eq!(report.commands, 7);
         assert_eq!(report.readable, 5);
         assert_eq!(
             report.tips,
@@ -156,7 +161,7 @@ mod tests {
         assert_eq!(
             report.names,
             vec![
-                ("cat".to_string(), 2),
+                ("cat".to_string(), 3),
                 ("echo".to_string(), 1),
                 ("egrep".to_string(), 1),
                 ("git".to_string(), 1),
