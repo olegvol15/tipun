@@ -127,7 +127,8 @@ fn report(file: Option<PathBuf>, shell: Option<Shell>) -> ExitCode {
     let bytes = match fs::read(&path) {
         Ok(bytes) => bytes,
         Err(err) => {
-            eprintln!("tipun report: cannot read {}: {err}", path.display());
+            let path = report::visible(&path.display().to_string());
+            eprintln!("tipun report: cannot read {path}: {err}");
             return ExitCode::from(1);
         }
     };

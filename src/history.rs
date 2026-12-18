@@ -10,9 +10,13 @@ pub fn entries(bytes: &[u8], shell: &Shell) -> Vec<String> {
 // With timestamps, bash writes a multi-line command (a here-document) as several lines after
 // one `#ts` line, so an entry runs to the next timestamp.
 fn bash_entries(text: &str) -> Vec<String> {
+    let lines: Vec<&str> = lines(text).collect();
     let mut entries = Vec::new();
     let mut current: Option<String> = None;
-    for line in lines(text) {
+    let mut next = 0;
+    while next < lines.len() {
+        let line = lines[next];
+        next += 1;
         if is_timestamp(line) {
             entries.extend(current.replace(String::new()));
             continue;
@@ -24,12 +28,38 @@ fn bash_entries(text: &str) -> Vec<String> {
                 }
                 entry.push_str(line);
             }
-            None => entries.push(line.to_string()),
+            None => {
+                let body = heredoc_body(line, &lines[next..]).unwrap_or(0);
+                entries.push(lines[next - 1..next + body].join("\n"));
+                next += body;
+            }
         }
     }
     entries.extend(current);
     entries.retain(|entry| !entry.trim().is_empty());
     entries
+}
+
+// Without timestamps, the lines of a here-document follow its command up to the delimiter line.
+fn heredoc_body(line: &str, rest: &[&str]) -> Option<usize> {
+    let (_, after) = line.split_once("<<")?;
+    if after.starts_with('<') {
+        return None;
+    }
+    let delimiter: String = after
+        .strip_prefix('-')
+        .unwrap_or(after)
+        .trim_start()
+        .chars()
+        .take_while(|c| !c.is_whitespace() && !";|&<>()".contains(*c))
+        .filter(|c| !"'\"\\".contains(*c))
+        .collect();
+    if delimiter.is_empty() {
+        return None;
+    }
+    rest.iter()
+        .position(|line| line.trim_start_matches('\t') == delimiter)
+        .map(|end| end + 1)
 }
 
 fn zsh_entries(text: &str) -> Vec<String> {
@@ -52,10 +82,6 @@ fn zsh_entries(text: &str) -> Vec<String> {
             entries.push(entry);
         }
     }
-    let last = current.trim_end_matches('\n');
-    if !last.trim().is_empty() {
-        entries.push(last.to_string());
-    }
     entries
 }
 
@@ -66,8 +92,9 @@ fn unmetafy(bytes: &[u8]) -> Vec<u8> {
     let mut bytes = bytes.iter();
     while let Some(&byte) = bytes.next() {
         if byte == 0x83 {
-            if let Some(&next) = bytes.next() {
-                out.push(next ^ 0x20);
+            match bytes.next() {
+                Some(&next) => out.push(next ^ 0x20),
+                None => out.push(byte),
             }
         } else {
             out.push(byte);
@@ -120,7 +147,8 @@ mod tests {
             (b": 1700000000:0;\n", vec![]),
             ("cd ~/папка\n".as_bytes(), vec!["cd ~/папка"]),
             (b"echo \xd1\x83\xa3\n", vec!["echo \u{443}"]),
-            (b"tail\\", vec!["tail"]),
+            (b"ls\ntail\\", vec!["ls"]),
+            (b"cat f | grep x\x83", vec!["cat f | grep x\u{fffd}"]),
             (b"cat f | grep x\r\n", vec!["cat f | grep x\r"]),
         ];
         for (input, expected) in cases {
@@ -145,6 +173,16 @@ mod tests {
             ),
             (b"old\n#1700000000\n\n#1700000001\nls\n", vec!["old", "ls"]),
             (b"cat f | grep x\r\n", vec!["cat f | grep x\r"]),
+            (
+                b"cat <<EOF\ncat f | grep x\nEOF\nls\n",
+                vec!["cat <<EOF\ncat f | grep x\nEOF", "ls"],
+            ),
+            (
+                b"cat <<-'END' > f\nsort f | uniq\n\tEND\nls\n",
+                vec!["cat <<-'END' > f\nsort f | uniq\n\tEND", "ls"],
+            ),
+            (b"cat <<EOF\nls\n", vec!["cat <<EOF", "ls"]),
+            (b"grep x <<< a\nls\n", vec!["grep x <<< a", "ls"]),
         ];
         for (input, expected) in cases {
             assert_eq!(entries(input, &Shell::Bash), expected, "input: {input:?}");

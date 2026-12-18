@@ -105,8 +105,8 @@ pub fn render(report: &Report, source: &str) -> String {
     out
 }
 
-// Names come from entries the parser may have rejected, so they can hold escape sequences.
-fn visible(text: &str) -> String {
+// Paths and names from entries the parser rejected can hold escape sequences.
+pub fn visible(text: &str) -> String {
     text.chars()
         .map(|c| if crate::lexer::is_hidden(c) { '?' } else { c })
         .collect()
