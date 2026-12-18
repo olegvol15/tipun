@@ -1,14 +1,18 @@
 mod args;
 mod expanded;
+mod history;
 mod lexer;
 mod parser;
 mod render;
+mod report;
 mod rules;
 mod tip;
 mod update;
 
 use std::env;
+use std::fs;
 use std::io::{self, IsTerminal};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
@@ -46,6 +50,12 @@ enum Command {
     Update {
         #[arg(long)]
         quiet: bool,
+    },
+    Report {
+        #[arg(long)]
+        file: Option<PathBuf>,
+        #[arg(long)]
+        shell: Option<Shell>,
     },
 }
 
@@ -91,6 +101,49 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Command::Update { quiet } => update(quiet),
+        Command::Report { file, shell } => report(file, shell),
+    }
+}
+
+fn report(file: Option<PathBuf>, shell: Option<Shell>) -> ExitCode {
+    let Some(shell) = shell.or_else(login_shell) else {
+        eprintln!("tipun report: cannot tell the shell; pass --shell zsh or --shell bash");
+        return ExitCode::from(1);
+    };
+    let default = || {
+        let name = match shell {
+            Shell::Zsh => ".zsh_history",
+            Shell::Bash => ".bash_history",
+        };
+        env::var_os("HOME").map(|home| PathBuf::from(home).join(name))
+    };
+    let Some(path) = file
+        .or_else(|| env::var_os("HISTFILE").map(PathBuf::from))
+        .or_else(default)
+    else {
+        eprintln!("tipun report: HOME is not set; pass --file");
+        return ExitCode::from(1);
+    };
+    let bytes = match fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(err) => {
+            let path = report::visible(&path.display().to_string());
+            eprintln!("tipun report: cannot read {path}: {err}");
+            return ExitCode::from(1);
+        }
+    };
+    let entries = history::entries(&bytes, &shell);
+    let summary = report::summarize(&entries);
+    print!("{}", report::render(&summary, &path.display().to_string()));
+    ExitCode::SUCCESS
+}
+
+fn login_shell() -> Option<Shell> {
+    let shell = PathBuf::from(env::var_os("SHELL")?);
+    match shell.file_name()?.to_str()? {
+        "zsh" => Some(Shell::Zsh),
+        "bash" => Some(Shell::Bash),
+        _ => None,
     }
 }
 
