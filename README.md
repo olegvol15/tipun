@@ -107,6 +107,17 @@ defines, are fine. A tip that swaps in another command (`egrep` -> `grep -E`) is
 command is an alias.
 Set `TIPUN_DISABLE=1` to turn it off, or `TIPUN_DEBUG=1` to see why it stayed silent.
 
+To see which tips your past commands would have got, run:
+
+```
+tipun report
+```
+
+It reads your shell history (`~/.zsh_history` or `~/.bash_history`, or `$HISTFILE`; pass
+`--file` and `--shell zsh|bash` for another one) and prints how many commands tipun can read,
+each tip with how often it applies, and your most used commands. It only prints: nothing is
+saved or sent anywhere.
+
 ## Updates
 
 A copy installed with the install script updates itself. Once a day tipun checks GitHub for a

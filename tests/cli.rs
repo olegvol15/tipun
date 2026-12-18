@@ -14,6 +14,7 @@ fn tipun_with_env(args: &[&str], vars: Vars) -> Output {
         .env_remove("TIPUN_DEBUG")
         .env_remove("TIPUN_DISABLE")
         .env_remove("CI")
+        .env_remove("HISTFILE")
         .env("TIPUN_NO_UPDATE", "1")
         .envs(vars.iter().copied())
         .output()
@@ -400,4 +401,65 @@ fn analyze_is_silent_and_exits_zero() {
         assert!(output.stdout.is_empty(), "args: {args:?} env: {vars:?}");
         assert!(output.stderr.is_empty(), "args: {args:?} env: {vars:?}");
     }
+}
+
+#[test]
+fn report_counts_tips_in_a_history_file() {
+    let dir = state_dir("report-file");
+    let history = dir.join("history");
+    fs::write(
+        &history,
+        ": 1700000000:0;cat app.log | grep x\n: 1700000001:0;git status\n: 1700000002:0;echo $HOME\n",
+    )
+    .expect("write history");
+    let path = history.to_str().expect("utf-8 path");
+    let output = tipun(&["report", "--shell", "zsh", "--file", path]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success());
+    assert!(stdout.starts_with(&format!("3 commands in {path}, tipun can read 2 (66%).\n")));
+    assert!(stdout.contains("cat app.log | grep x  ->  grep x app.log\n"));
+    assert!(stdout.contains("Most used commands:\n"));
+    assert!(
+        fs::read_dir(&dir).expect("read dir").count() == 1,
+        "report must not write files"
+    );
+    fs::remove_dir_all(dir).expect("remove dir");
+}
+
+#[test]
+fn report_finds_the_history_file() {
+    let dir = state_dir("report-default");
+    fs::write(dir.join(".bash_history"), "#1700000000\nsort f | uniq\n").expect("write");
+    fs::write(dir.join("custom"), "ls\nls\n").expect("write");
+    let home = dir.to_str().expect("utf-8 path");
+    let custom = dir.join("custom");
+    let custom = custom.to_str().expect("utf-8 path");
+
+    let output = tipun_with_env(&["report"], &[("HOME", home), ("SHELL", "/bin/bash")]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.starts_with("1 command in "), "stdout: {stdout}");
+    assert!(
+        stdout.contains("sort f | uniq  ->  sort -u f"),
+        "stdout: {stdout}"
+    );
+
+    let output = tipun_with_env(
+        &["report", "--shell", "bash"],
+        &[("HOME", home), ("HISTFILE", custom)],
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.starts_with("2 commands in "), "stdout: {stdout}");
+
+    let output = tipun_with_env(&["report"], &[("HOME", home), ("SHELL", "/bin/fish")]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--shell"));
+    fs::remove_dir_all(dir).expect("remove dir");
+}
+
+#[test]
+fn report_fails_on_a_missing_file() {
+    let output = tipun(&["report", "--shell", "zsh", "--file", "/nonexistent/history"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("cannot read /nonexistent/history"));
 }

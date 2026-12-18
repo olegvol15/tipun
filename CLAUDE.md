@@ -76,6 +76,9 @@ aliases (`cat` -> `bat`) and prefixes (`sudo`, `time`); builtins earlier in a ch
   shows that command is not an alias
 - `tipun init zsh|bash`: prints the embedded shell integration
 - `tipun update [--quiet]`: installs the latest release over a copy installed by `install.sh`
+- `tipun report [--file PATH] [--shell zsh|bash]`: reads the history file (`--file`, else
+  `$HISTFILE`, else `~/.zsh_history` or `~/.bash_history` by `--shell` or `$SHELL`), runs every
+  entry through the rules and prints counts. It writes nothing; `analyze` never reads history
 
 Env: `TIPUN_DISABLE`, `TIPUN_DEBUG`, `TIPUN_NO_UPDATE`, `TIPUN_STATE_DIR`. Silent and no update
 check when `CI` is set; no tip when the exit code is non-zero. State lives in `$TIPUN_STATE_DIR`,
