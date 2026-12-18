@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use crate::Shell;
 
 pub fn entries(bytes: &[u8], shell: &Shell) -> Vec<String> {
@@ -13,6 +15,7 @@ fn bash_entries(text: &str) -> Vec<String> {
     let lines: Vec<&str> = lines(text).collect();
     let mut entries = Vec::new();
     let mut current: Option<String> = None;
+    let mut missing = HashSet::new();
     let mut next = 0;
     while next < lines.len() {
         let line = lines[next];
@@ -29,7 +32,7 @@ fn bash_entries(text: &str) -> Vec<String> {
                 entry.push_str(line);
             }
             None => {
-                let body = heredoc_body(line, &lines[next..]).unwrap_or(0);
+                let body = heredoc_body(line, &lines[next..], &mut missing);
                 entries.push(lines[next - 1..next + body].join("\n"));
                 next += body;
             }
@@ -40,26 +43,86 @@ fn bash_entries(text: &str) -> Vec<String> {
     entries
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct Heredoc {
+    delimiter: String,
+    strip_tabs: bool,
+}
+
 // Without timestamps, the lines of a here-document follow its command up to the delimiter line.
-fn heredoc_body(line: &str, rest: &[&str]) -> Option<usize> {
-    let (_, after) = line.split_once("<<")?;
-    if after.starts_with('<') {
-        return None;
+// A delimiter missing from the rest of the file is missing for later lines too, so each is
+// searched for once.
+fn heredoc_body(line: &str, rest: &[&str], missing: &mut HashSet<Heredoc>) -> usize {
+    let Some(doc) = heredoc(line) else {
+        return 0;
+    };
+    if missing.contains(&doc) {
+        return 0;
     }
-    let delimiter: String = after
+    let end = rest.iter().position(|line| {
+        let line = if doc.strip_tabs {
+            line.trim_start_matches('\t')
+        } else {
+            line
+        };
+        line == doc.delimiter
+    });
+    match end {
+        Some(end) => end + 1,
+        None => {
+            missing.insert(doc);
+            0
+        }
+    }
+}
+
+fn heredoc(line: &str) -> Option<Heredoc> {
+    let rest = &line[heredoc_operator(line)?..];
+    let strip_tabs = rest.starts_with('-');
+    let rest = rest
         .strip_prefix('-')
-        .unwrap_or(after)
-        .trim_start()
-        .chars()
-        .take_while(|c| !c.is_whitespace() && !";|&<>()".contains(*c))
-        .filter(|c| !"'\"\\".contains(*c))
-        .collect();
-    if delimiter.is_empty() {
-        return None;
+        .unwrap_or(rest)
+        .trim_start_matches([' ', '\t']);
+    let delimiter = shell_word(rest);
+    (!delimiter.is_empty()).then_some(Heredoc {
+        delimiter,
+        strip_tabs,
+    })
+}
+
+fn heredoc_operator(line: &str) -> Option<usize> {
+    let mut quote = None;
+    let mut chars = line.char_indices();
+    while let Some((i, c)) = chars.next() {
+        match (quote, c) {
+            (None | Some('"'), '\\') => {
+                chars.next();
+            }
+            (None, '\'' | '"') => quote = Some(c),
+            (Some(q), c) if c == q => quote = None,
+            (None, '<') if line[i..].starts_with("<<") => {
+                return (!line[i..].starts_with("<<<")).then_some(i + 2);
+            }
+            _ => {}
+        }
     }
-    rest.iter()
-        .position(|line| line.trim_start_matches('\t') == delimiter)
-        .map(|end| end + 1)
+    None
+}
+
+fn shell_word(text: &str) -> String {
+    let mut word = String::new();
+    let mut quote = None;
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (None, c) if c.is_whitespace() || ";|&<>()".contains(c) => break,
+            (None, '\\') => word.extend(chars.next()),
+            (None, '\'' | '"') => quote = Some(c),
+            (Some(q), c) if c == q => quote = None,
+            _ => word.push(c),
+        }
+    }
+    word
 }
 
 fn zsh_entries(text: &str) -> Vec<String> {
@@ -183,6 +246,26 @@ mod tests {
             ),
             (b"cat <<EOF\nls\n", vec!["cat <<EOF", "ls"]),
             (b"grep x <<< a\nls\n", vec!["grep x <<< a", "ls"]),
+            (
+                b"echo '<<:'\nsort f | uniq\n:\n",
+                vec!["echo '<<:'", "sort f | uniq", ":"],
+            ),
+            (
+                b"cat <<'END A'\nls\nEND A\npwd\n",
+                vec!["cat <<'END A'\nls\nEND A", "pwd"],
+            ),
+            (
+                b"cat <<\\EOF\nls\nEOF\npwd\n",
+                vec!["cat <<\\EOF\nls\nEOF", "pwd"],
+            ),
+            (
+                b"cat <<EOF\n\tEOF\nls\nEOF\npwd\n",
+                vec!["cat <<EOF\n\tEOF\nls\nEOF", "pwd"],
+            ),
+            (
+                b"cat <<X\nls\ncat <<X\npwd\n",
+                vec!["cat <<X", "ls", "cat <<X", "pwd"],
+            ),
         ];
         for (input, expected) in cases {
             assert_eq!(entries(input, &Shell::Bash), expected, "input: {input:?}");
