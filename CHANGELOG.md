@@ -4,6 +4,20 @@ All notable changes to tipun are documented in this file. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and tipun follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.7] - 2026-12-18
+
+### Added
+
+- `tipun report` reads your zsh or bash history file and shows which tips your past commands
+  would have got, how many of them tipun can read, and your most used commands. It runs only
+  when you ask, writes nothing and sends nothing; the prompt hook still never reads history.
+  Pick the file with `--file` and the format with `--shell zsh|bash`.
+
+### Changed
+
+- Commands with a leading `~` or `~/` (`cat ~/app.log | grep x`) now get tips. `~user`, `~+`,
+  `~-` and a quoted `~` still get none.
+
 ## [0.1.6] - 2026-12-13
 
 ### Added
