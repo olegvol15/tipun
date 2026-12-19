@@ -593,10 +593,23 @@ fn report_skips_git_aliases_that_look_like_typos() {
     let history = dir.join("history");
     let history = history.to_str().expect("utf-8 path");
     let typo = "     2  git lg -> git log\n";
-    for (config, reported) in [("with", false), ("without", true)] {
+    let cases = [
+        ("with", "", false),
+        ("without", "", true),
+        ("without", "alias -g lg=log", false),
+    ];
+    for (config, aliases, reported) in cases {
         let config = dir.join(config);
         let output = tipun_with_env(
-            &["report", "--shell", "bash", "--file", history],
+            &[
+                "report",
+                "--shell",
+                "zsh",
+                "--file",
+                history,
+                "--aliases",
+                aliases,
+            ],
             &[
                 ("GIT_CONFIG_GLOBAL", config.to_str().expect("utf-8 path")),
                 ("GIT_CONFIG_NOSYSTEM", "1"),

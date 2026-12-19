@@ -164,10 +164,14 @@ fn report(file: Option<PathBuf>, shell: Option<Shell>, aliases: Option<&str>) ->
             || executable_on_path(name)
     };
     let git_aliases = git_aliases();
+    // A shell alias name covers zsh global aliases, which also replace the word after `git`.
     let is_git_command = |word: &str| {
         git_aliases
             .as_ref()
             .is_none_or(|aliases| aliases.iter().any(|alias| alias.eq_ignore_ascii_case(word)))
+            || alias_names
+                .as_ref()
+                .is_some_and(|names| names.iter().any(|alias| alias == word))
             || executable_on_path(&format!("git-{word}"))
     };
     let lookup = slips::Lookup {
