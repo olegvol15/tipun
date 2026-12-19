@@ -3,7 +3,7 @@ use std::iter;
 
 use crate::parser::Chain;
 
-const MIN_USES: usize = 20;
+pub const MIN_USES: usize = 20;
 const MAX_WORDS: usize = 4;
 const MAX_SHORTCUTS: usize = 8;
 const MIN_SAVED: usize = 3;
@@ -12,7 +12,6 @@ const MIN_SAVED: usize = 3;
 pub struct Shortcut {
     pub name: String,
     pub command: String,
-    pub count: usize,
 }
 
 pub fn count_prefixes(chain: &Chain, counts: &mut HashMap<String, usize>) {
@@ -29,12 +28,12 @@ pub fn count_prefixes(chain: &Chain, counts: &mut HashMap<String, usize>) {
     }
 }
 
-// A prefix gives way to a longer one that covers at least 3 of its 4 uses, so `git commit -m`
-// wins over `git commit`.
+// A prefix gives way to a longer one that can get a name and covers at least 3 of its 4 uses, so
+// `git commit -m` wins over `git commit`.
 pub fn suggest(counts: &HashMap<String, usize>, is_taken: impl Fn(&str) -> bool) -> Vec<Shortcut> {
     let mut frequent: Vec<(&str, usize)> = counts
         .iter()
-        .filter(|&(_, &count)| count >= MIN_USES)
+        .filter(|&(prefix, &count)| count >= MIN_USES && alias_name(prefix, &is_taken).is_some())
         .map(|(prefix, &count)| (prefix.as_str(), count))
         .collect();
     frequent.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
@@ -49,13 +48,10 @@ pub fn suggest(counts: &HashMap<String, usize>, is_taken: impl Fn(&str) -> bool)
         let name = alias_name(command, |name| {
             is_taken(name) || shortcuts.iter().any(|shortcut| shortcut.name == name)
         });
-        if let Some(name) = name
-            && command.len() >= name.len() + MIN_SAVED
-        {
+        if let Some(name) = name {
             shortcuts.push(Shortcut {
                 name,
                 command: command.to_string(),
-                count,
             });
         }
     }
@@ -77,7 +73,7 @@ fn extends(longer: &str, prefix: &str) -> bool {
 }
 
 // The initials of the words, then more letters of the last word while the name is taken:
-// `git status` -> gs, gst, gsta.
+// `git status` -> gs, gst, gsta. None when the free name saves too little typing.
 fn alias_name(command: &str, is_taken: impl Fn(&str) -> bool) -> Option<String> {
     let parts: Vec<Vec<char>> = command
         .split(' ')
@@ -94,6 +90,7 @@ fn alias_name(command: &str, is_taken: impl Fn(&str) -> bool) -> Option<String> 
     (1..=last.len())
         .map(|len| format!("{initials}{}", last[..len].iter().collect::<String>()))
         .find(|name| !is_taken(name))
+        .filter(|name| command.len() >= name.len() + MIN_SAVED)
 }
 
 #[cfg(test)]
@@ -159,17 +156,14 @@ mod tests {
                 Shortcut {
                     name: "gcm".to_string(),
                     command: "git commit -m".to_string(),
-                    count: 30,
                 },
                 Shortcut {
                     name: "gs".to_string(),
                     command: "git status".to_string(),
-                    count: 25,
                 },
                 Shortcut {
                     name: "nrd".to_string(),
                     command: "npm run dev".to_string(),
-                    count: 20,
                 },
             ]
         );
@@ -186,6 +180,18 @@ mod tests {
             commands,
             vec!["ga git add", "gap git add -p", "gad git add ."]
         );
+    }
+
+    #[test]
+    fn keeps_a_prefix_when_the_longer_one_gets_no_name() {
+        let messages: Vec<String> = (0..20).map(|i| format!("git commit -m m{i}")).collect();
+        let commands: Vec<(&str, usize)> = messages.iter().map(|m| (m.as_str(), 1)).collect();
+        let shortcuts = suggest(&counts(&commands), |name| name == "gcm");
+        let names: Vec<(&str, &str)> = shortcuts
+            .iter()
+            .map(|shortcut| (shortcut.name.as_str(), shortcut.command.as_str()))
+            .collect();
+        assert_eq!(names, vec![("gc", "git commit")]);
     }
 
     #[test]

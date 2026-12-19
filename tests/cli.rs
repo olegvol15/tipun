@@ -471,7 +471,7 @@ fn report_suggests_aliases_for_frequent_commands() {
     let output = tipun_with_env(&args, &[("PATH", path)]);
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
-        stdout.contains("    20  alias gst='git status'\n"),
+        stdout.contains("        alias gst='git status'\n"),
         "stdout: {stdout}"
     );
     assert!(
@@ -483,7 +483,7 @@ fn report_suggests_aliases_for_frequent_commands() {
     let output = tipun_with_env(&with_aliases, &[("PATH", path)]);
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
-        stdout.contains("    20  alias gsta='git status'\n"),
+        stdout.contains("        alias gsta='git status'\n"),
         "stdout: {stdout}"
     );
     assert!(!stdout.contains("--aliases"), "stdout: {stdout}");
@@ -505,7 +505,7 @@ fn report_never_suggests_a_shell_builtin_name() {
     );
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
-        stdout.contains("    20  alias dirst='docker image rm stale'\n"),
+        stdout.contains("        alias dirst='docker image rm stale'\n"),
         "stdout: {stdout}"
     );
     assert!(

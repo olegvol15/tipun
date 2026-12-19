@@ -103,12 +103,16 @@ pub fn render(report: &Report, source: &str, alias_hint: Option<&str>) -> String
         }
     }
     if !report.shortcuts.is_empty() {
-        let _ = writeln!(out, "\nAliases for commands you type often:");
+        let _ = writeln!(
+            out,
+            "\nAliases for commands you type {} times or more:",
+            shortcuts::MIN_USES
+        );
         for shortcut in &report.shortcuts {
             let _ = writeln!(
                 out,
-                "{:>6}  alias {}='{}'",
-                shortcut.count, shortcut.name, shortcut.command
+                "        alias {}='{}'",
+                shortcut.name, shortcut.command
             );
         }
         if let Some(hint) = alias_hint {
@@ -234,8 +238,8 @@ mod tests {
              \n\
              No command here gets a tip.\n\
              \n\
-             Aliases for commands you type often:\n    \
-             20  alias gst='git status'\n        \
+             Aliases for commands you type 20 times or more:\n        \
+             alias gst='git status'\n        \
              Names that are commands are skipped; to skip your aliases too, run:\n        \
              tipun report --aliases \"$(alias)\"\n\
              \n\
