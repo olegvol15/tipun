@@ -566,6 +566,25 @@ fn report_suggests_functions_that_need_their_arguments() {
 }
 
 #[test]
+fn report_finds_typos_in_the_wrong_keyboard_layout() {
+    let dir = state_dir("report-slips");
+    fs::write(dir.join("history"), "св ..\ncd ..\nсв ..\ncd ..\n").expect("write history");
+    let history = dir.join("history");
+    let history = history.to_str().expect("utf-8 path");
+    let output = tipun(&["report", "--shell", "zsh", "--file", history]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("     2  св -> cd\n        alias св=cd\n"),
+        "stdout: {stdout}"
+    );
+    assert!(
+        stdout.contains("        setopt correct\n"),
+        "stdout: {stdout}"
+    );
+    fs::remove_dir_all(dir).expect("remove dir");
+}
+
+#[test]
 fn report_fails_on_a_missing_file() {
     let output = tipun(&["report", "--shell", "zsh", "--file", "/nonexistent/history"]);
     assert_eq!(output.status.code(), Some(1));

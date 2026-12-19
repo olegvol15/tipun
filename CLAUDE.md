@@ -82,7 +82,7 @@ aliases (`cat` -> `bat`) and prefixes (`sudo`, `time`); builtins earlier in a ch
   `$SHELL`), runs every entry through the rules and prints counts, plus alias suggestions for
   frequent commands whose names avoid shell builtins, commands on `PATH` and the `--aliases`
   names, and, only with a readable `--aliases` list, shell functions for commands often run in a
-  row. It writes nothing; `analyze` never reads history
+  row, and typos fixed in the next command. It writes nothing; `analyze` never reads history
 
 Env: `TIPUN_DISABLE`, `TIPUN_DEBUG`, `TIPUN_NO_UPDATE`, `TIPUN_STATE_DIR`. Silent and no update
 check when `CI` is set; no tip when the exit code is non-zero. State lives in `$TIPUN_STATE_DIR`,

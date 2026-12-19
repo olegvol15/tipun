@@ -130,6 +130,11 @@ exactly what you typed, stops at the first command that fails, and does nothing 
 arguments and gets none. Commands with pipes or redirects, builtins that act differently inside a
 function (`set`, `declare`, `source`) and your aliases are never part of one.
 
+The report also lists typos you fixed in the next command twice or more: a command name that is
+not a command (`cluade` -> `claude`, or `св` -> `cd` typed with the Russian keyboard layout) or a
+git subcommand (`git puah` -> `git push`). A mistyped command name gets an alias such as
+`alias cluade=claude`, and zsh users get a pointer to `setopt correct`.
+
 ## Updates
 
 A copy installed with the install script updates itself. Once a day tipun checks GitHub for a

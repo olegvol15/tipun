@@ -9,17 +9,20 @@ mod report;
 mod rules;
 mod shell_words;
 mod shortcuts;
+mod slips;
 mod tip;
 mod update;
 
 use std::env;
 use std::fs;
 use std::io::{self, IsTerminal};
+use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
 
+use expanded::AliasKind;
 use lexer::{Redirect, Word};
 use parser::Chain;
 
@@ -151,15 +154,28 @@ fn report(file: Option<PathBuf>, shell: Option<Shell>, aliases: Option<&str>) ->
                 .is_some_and(|names| names.iter().any(|alias| alias == name))
             || on_path(name)
     };
-    let summary = report::summarize(&entries, alias_list.as_deref(), is_taken);
-    let hint = match (&alias_list, shell) {
-        (Some(_), _) => None,
-        (None, Shell::Zsh) => Some(r#"tipun report --aliases "$(alias -L; alias -Ls)""#),
-        (None, Shell::Bash) => Some(r#"tipun report --aliases "$(alias)""#),
+    let is_runnable = |name: &str| {
+        shell_words::is_builtin(name, &shell)
+            || alias_list.as_ref().is_some_and(|aliases| {
+                aliases
+                    .iter()
+                    .any(|(kind, alias)| *kind == AliasKind::Command && alias == name)
+            })
+            || executable_on_path(name)
     };
+    let lookup = slips::Lookup {
+        is_shell_name: &is_taken,
+        is_runnable: &is_runnable,
+    };
+    let summary = report::summarize(&entries, alias_list.as_deref(), &lookup);
     print!(
         "{}",
-        report::render(&summary, &path.display().to_string(), hint)
+        report::render(
+            &summary,
+            &path.display().to_string(),
+            &shell,
+            alias_list.is_some()
+        )
     );
     ExitCode::SUCCESS
 }
@@ -167,6 +183,15 @@ fn report(file: Option<PathBuf>, shell: Option<Shell>, aliases: Option<&str>) ->
 fn on_path(name: &str) -> bool {
     env::var_os("PATH")
         .is_some_and(|path| env::split_paths(&path).any(|dir| dir.join(name).is_file()))
+}
+
+fn executable_on_path(name: &str) -> bool {
+    env::var_os("PATH").is_some_and(|path| {
+        env::split_paths(&path).any(|dir| {
+            fs::metadata(dir.join(name))
+                .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+        })
+    })
 }
 
 fn login_shell() -> Option<Shell> {
