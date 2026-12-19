@@ -123,6 +123,13 @@ For commands you type 20 times or more, the report also suggests an alias, such 
 skip your own aliases too, pass them in: `tipun report --aliases "$(alias -L; alias -Ls)"` in zsh,
 `tipun report --aliases "$(alias)"` in bash. Copy the lines you like into your shell config.
 
+With your aliases passed in, the report also suggests a shell function for 2 or 3 commands you
+run in a row 10 times or more, such as
+`gacp() { [ "$#" -gt 0 ] || return 1; git add . && git commit -m "$@" && git push; }`. It runs
+exactly what you typed, stops at the first command that fails, and does nothing when it needs
+arguments and gets none. Commands with pipes or redirects, builtins that act differently inside a
+function (`set`, `declare`, `source`) and your aliases are never part of one.
+
 ## Updates
 
 A copy installed with the install script updates itself. Once a day tipun checks GitHub for a

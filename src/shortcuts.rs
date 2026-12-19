@@ -58,8 +58,8 @@ pub fn suggest(counts: &HashMap<String, usize>, is_taken: impl Fn(&str) -> bool)
     shortcuts
 }
 
-// Plain words stay the same inside the single quotes of the printed alias line.
-fn is_plain(word: &str) -> bool {
+// Plain words stay the same inside single quotes and unquoted in a function body.
+pub fn is_plain(word: &str) -> bool {
     !word.is_empty()
         && word
             .chars()
@@ -72,11 +72,17 @@ fn extends(longer: &str, prefix: &str) -> bool {
         .is_some_and(|rest| rest.starts_with(' '))
 }
 
-// The initials of the words, then more letters of the last word while the name is taken:
-// `git status` -> gs, gst, gsta. None when the free name saves too little typing.
+// None when the free name saves too little typing.
 fn alias_name(command: &str, is_taken: impl Fn(&str) -> bool) -> Option<String> {
-    let parts: Vec<Vec<char>> = command
-        .split(' ')
+    let words: Vec<&str> = command.split(' ').collect();
+    short_name(&words, is_taken).filter(|name| command.len() >= name.len() + MIN_SAVED)
+}
+
+// The initials of the words, then more letters of the last word while the name is taken:
+// `git status` -> gs, gst, gsta.
+pub fn short_name(words: &[&str], is_taken: impl Fn(&str) -> bool) -> Option<String> {
+    let parts: Vec<Vec<char>> = words
+        .iter()
         .map(|word| {
             word.chars()
                 .filter(char::is_ascii_alphanumeric)
@@ -90,7 +96,6 @@ fn alias_name(command: &str, is_taken: impl Fn(&str) -> bool) -> Option<String> 
     (1..=last.len())
         .map(|len| format!("{initials}{}", last[..len].iter().collect::<String>()))
         .find(|name| !is_taken(name))
-        .filter(|name| command.len() >= name.len() + MIN_SAVED)
 }
 
 #[cfg(test)]
