@@ -349,7 +349,7 @@ fn init_zsh_prints_the_hooks() {
     let script = String::from_utf8_lossy(&output.stdout);
     assert!(script.contains("add-zsh-hook preexec _tipun_preexec"));
     assert!(script.contains("add-zsh-hook precmd _tipun_precmd"));
-    assert!(script.contains(r#"--aliases="$(alias -L)""#));
+    assert!(script.contains(r#"--aliases="$(alias -L; alias -Ls)""#));
     assert!(output.stderr.is_empty());
 }
 
@@ -453,6 +453,65 @@ fn report_finds_the_history_file() {
     let output = tipun_with_env(&["report"], &[("HOME", home), ("SHELL", "/bin/fish")]);
     assert_eq!(output.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&output.stderr).contains("--shell"));
+    fs::remove_dir_all(dir).expect("remove dir");
+}
+
+#[test]
+fn report_suggests_aliases_for_frequent_commands() {
+    let dir = state_dir("report-aliases");
+    let bin = dir.join("bin");
+    fs::create_dir(&bin).expect("create bin");
+    fs::write(bin.join("gs"), "").expect("write command");
+    fs::write(dir.join("history"), "git status\n".repeat(20)).expect("write history");
+    let history = dir.join("history");
+    let history = history.to_str().expect("utf-8 path");
+    let path = bin.to_str().expect("utf-8 path");
+    let args = ["report", "--shell", "zsh", "--file", history];
+
+    let output = tipun_with_env(&args, &[("PATH", path)]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("    20  alias gst='git status'\n"),
+        "stdout: {stdout}"
+    );
+    assert!(
+        stdout.contains(r#"tipun report --aliases "$(alias -L; alias -Ls)""#),
+        "stdout: {stdout}"
+    );
+
+    let with_aliases = [&args[..], &["--aliases", "alias gst='git stash'"]].concat();
+    let output = tipun_with_env(&with_aliases, &[("PATH", path)]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("    20  alias gsta='git status'\n"),
+        "stdout: {stdout}"
+    );
+    assert!(!stdout.contains("--aliases"), "stdout: {stdout}");
+    fs::remove_dir_all(dir).expect("remove dir");
+}
+
+#[test]
+fn report_never_suggests_a_shell_builtin_name() {
+    let dir = state_dir("report-builtins");
+    let empty = dir.join("empty");
+    fs::create_dir(&empty).expect("create empty dir");
+    fs::write(dir.join("history"), "docker image rm stale\n".repeat(20)).expect("write history");
+    let history = dir.join("history");
+    let history = history.to_str().expect("utf-8 path");
+    let path = empty.to_str().expect("utf-8 path");
+    let output = tipun_with_env(
+        &["report", "--shell", "bash", "--file", history],
+        &[("PATH", path)],
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("    20  alias dirst='docker image rm stale'\n"),
+        "stdout: {stdout}"
+    );
+    assert!(
+        stdout.contains(r#"tipun report --aliases "$(alias)""#),
+        "stdout: {stdout}"
+    );
     fs::remove_dir_all(dir).expect("remove dir");
 }
 

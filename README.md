@@ -118,6 +118,11 @@ It reads your shell history (`~/.zsh_history` or `~/.bash_history`, or `$HISTFIL
 each tip with how often it applies, and your most used commands. It only prints: nothing is
 saved or sent anywhere.
 
+For commands you type 20 times or more, the report also suggests an alias, such as
+`alias gcm='git commit -m'`. Its name is never a shell builtin or a command on your `PATH`. To
+skip your own aliases too, pass them in: `tipun report --aliases "$(alias -L; alias -Ls)"` in zsh,
+`tipun report --aliases "$(alias)"` in bash. Copy the lines you like into your shell config.
+
 ## Updates
 
 A copy installed with the install script updates itself. Once a day tipun checks GitHub for a
