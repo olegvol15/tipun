@@ -2,6 +2,8 @@ use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::fmt::Write;
 
+use crate::shortcuts::{self, Shortcut};
+
 const TOP_COMMANDS: usize = 10;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -10,6 +12,7 @@ pub struct Report {
     pub readable: usize,
     pub tips: Vec<TipCount>,
     pub names: Vec<(String, usize)>,
+    pub shortcuts: Vec<Shortcut>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,8 +23,9 @@ pub struct TipCount {
     pub suggestion: String,
 }
 
-pub fn summarize(entries: &[String]) -> Report {
+pub fn summarize(entries: &[String], is_taken: impl Fn(&str) -> bool) -> Report {
     let mut readable = 0;
+    let mut prefixes = HashMap::new();
     let mut tips: Vec<TipCount> = Vec::new();
     let mut names: HashMap<&str, usize> = HashMap::new();
     for entry in entries {
@@ -36,6 +40,7 @@ pub fn summarize(entries: &[String]) -> Report {
             continue;
         };
         readable += 1;
+        shortcuts::count_prefixes(&chain, &mut prefixes);
         let Some(rewrite) = crate::rules::rewrite(&chain) else {
             continue;
         };
@@ -71,10 +76,11 @@ pub fn summarize(entries: &[String]) -> Report {
         readable,
         tips,
         names,
+        shortcuts: shortcuts::suggest(&prefixes, is_taken),
     }
 }
 
-pub fn render(report: &Report, source: &str) -> String {
+pub fn render(report: &Report, source: &str, alias_hint: Option<&str>) -> String {
     let mut out = String::new();
     let percent = (report.readable * 100)
         .checked_div(report.commands)
@@ -94,6 +100,26 @@ pub fn render(report: &Report, source: &str) -> String {
         for tip in &report.tips {
             let _ = writeln!(out, "{:>6}  {}", tip.count, tip.explanation);
             let _ = writeln!(out, "        {}  ->  {}", tip.typed, tip.suggestion);
+        }
+    }
+    if !report.shortcuts.is_empty() {
+        let _ = writeln!(
+            out,
+            "\nAliases for commands you type {} times or more:",
+            shortcuts::MIN_USES
+        );
+        for shortcut in &report.shortcuts {
+            let _ = writeln!(
+                out,
+                "        alias {}='{}'",
+                shortcut.name, shortcut.command
+            );
+        }
+        if let Some(hint) = alias_hint {
+            let _ = writeln!(
+                out,
+                "        Names that are commands are skipped; to skip your aliases too, run:\n        {hint}"
+            );
         }
     }
     if !report.names.is_empty() {
@@ -123,13 +149,17 @@ fn count(commands: usize) -> String {
 mod tests {
     use super::*;
 
+    fn summarize_all(entries: &[String]) -> Report {
+        summarize(entries, |_| false)
+    }
+
     fn entries(lines: &[&str]) -> Vec<String> {
         lines.iter().map(|line| line.to_string()).collect()
     }
 
     #[test]
     fn counts_tips_and_commands() {
-        let report = summarize(&entries(&[
+        let report = summarize_all(&entries(&[
             "cat app.log | grep x",
             "cat other.log | grep y",
             "sort f | uniq",
@@ -175,7 +205,7 @@ mod tests {
         let lines: Vec<String> = (0..15)
             .flat_map(|i| vec![format!("cmd{i:02}"); 15 - i])
             .collect();
-        let report = summarize(&lines);
+        let report = summarize_all(&lines);
         assert_eq!(report.names.len(), TOP_COMMANDS);
         assert_eq!(report.names[0], ("cmd00".to_string(), 15));
         assert_eq!(report.names[9], ("cmd09".to_string(), 6));
@@ -183,9 +213,9 @@ mod tests {
 
     #[test]
     fn renders_the_report() {
-        let report = summarize(&entries(&["cat f | grep x", "ls"]));
+        let report = summarize_all(&entries(&["cat f | grep x", "ls"]));
         assert_eq!(
-            render(&report, "hist"),
+            render(&report, "hist", None),
             "2 commands in hist, tipun can read 2 (100%).\n\
              \n\
              Tips (1 of 2 commands):\n     \
@@ -199,10 +229,30 @@ mod tests {
     }
 
     #[test]
-    fn hides_terminal_controls() {
-        let report = summarize(&entries(&["\u{1b}]52;c;eA==\u{7}x", "a\u{202e}b"]));
+    fn renders_aliases_for_frequent_commands() {
+        let lines = vec!["git status".to_string(); 20];
+        let report = summarize(&lines, |name| name == "gs");
         assert_eq!(
-            render(&report, "h\u{1b}[2J"),
+            render(&report, "hist", Some("tipun report --aliases \"$(alias)\"")),
+            "20 commands in hist, tipun can read 20 (100%).\n\
+             \n\
+             No command here gets a tip.\n\
+             \n\
+             Aliases for commands you type 20 times or more:\n        \
+             alias gst='git status'\n        \
+             Names that are commands are skipped; to skip your aliases too, run:\n        \
+             tipun report --aliases \"$(alias)\"\n\
+             \n\
+             Most used commands:\n    \
+             20  git\n"
+        );
+    }
+
+    #[test]
+    fn hides_terminal_controls() {
+        let report = summarize_all(&entries(&["\u{1b}]52;c;eA==\u{7}x", "a\u{202e}b"]));
+        assert_eq!(
+            render(&report, "h\u{1b}[2J", None),
             "2 commands in h?[2J, tipun can read 0 (0%).\n\
              \n\
              No command here gets a tip.\n\
@@ -215,9 +265,9 @@ mod tests {
 
     #[test]
     fn renders_an_empty_history() {
-        let report = summarize(&[]);
+        let report = summarize_all(&[]);
         assert_eq!(
-            render(&report, "hist"),
+            render(&report, "hist", None),
             "0 commands in hist, tipun can read 0 (0%).\n\nNo command here gets a tip.\n"
         );
     }

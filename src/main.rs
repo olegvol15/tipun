@@ -6,6 +6,8 @@ mod parser;
 mod render;
 mod report;
 mod rules;
+mod shell_words;
+mod shortcuts;
 mod tip;
 mod update;
 
@@ -56,6 +58,8 @@ enum Command {
         file: Option<PathBuf>,
         #[arg(long)]
         shell: Option<Shell>,
+        #[arg(long, allow_hyphen_values = true)]
+        aliases: Option<String>,
     },
 }
 
@@ -101,11 +105,15 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Command::Update { quiet } => update(quiet),
-        Command::Report { file, shell } => report(file, shell),
+        Command::Report {
+            file,
+            shell,
+            aliases,
+        } => report(file, shell, aliases.as_deref()),
     }
 }
 
-fn report(file: Option<PathBuf>, shell: Option<Shell>) -> ExitCode {
+fn report(file: Option<PathBuf>, shell: Option<Shell>, aliases: Option<&str>) -> ExitCode {
     let Some(shell) = shell.or_else(login_shell) else {
         eprintln!("tipun report: cannot tell the shell; pass --shell zsh or --shell bash");
         return ExitCode::from(1);
@@ -133,9 +141,30 @@ fn report(file: Option<PathBuf>, shell: Option<Shell>) -> ExitCode {
         }
     };
     let entries = history::entries(&bytes, &shell);
-    let summary = report::summarize(&entries);
-    print!("{}", report::render(&summary, &path.display().to_string()));
+    let aliases = aliases.map(expanded::alias_names);
+    let is_taken = |name: &str| {
+        shell_words::is_shell_word(name)
+            || aliases
+                .as_ref()
+                .is_some_and(|aliases| aliases.iter().any(|alias| alias == name))
+            || on_path(name)
+    };
+    let summary = report::summarize(&entries, is_taken);
+    let hint = match (&aliases, shell) {
+        (Some(_), _) => None,
+        (None, Shell::Zsh) => Some(r#"tipun report --aliases "$(alias -L; alias -Ls)""#),
+        (None, Shell::Bash) => Some(r#"tipun report --aliases "$(alias)""#),
+    };
+    print!(
+        "{}",
+        report::render(&summary, &path.display().to_string(), hint)
+    );
     ExitCode::SUCCESS
+}
+
+fn on_path(name: &str) -> bool {
+    env::var_os("PATH")
+        .is_some_and(|path| env::split_paths(&path).any(|dir| dir.join(name).is_file()))
 }
 
 fn login_shell() -> Option<Shell> {
@@ -184,7 +213,8 @@ fn suggest(command: &str) -> ExitCode {
     }
 }
 
-// zsh passes the alias-expanded command, bash only its `alias` output; zsh also passes `alias -L`.
+// zsh passes the alias-expanded command, bash only its `alias` output; zsh also passes `alias -L`
+// and `alias -Ls`.
 struct ShellContext<'a> {
     expanded: Option<&'a str>,
     aliases: Option<&'a str>,

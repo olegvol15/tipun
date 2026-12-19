@@ -18,8 +18,9 @@ occasionally suggests a cleaner way to write the same command, e.g.
 ## Architecture
 
 ```
-shell adapter (thin: zsh passes the raw and alias-expanded command and its `alias -L` output,
-  bash the raw command from history and its `alias` output; both pass the exit code)
+shell adapter (thin: zsh passes the raw and alias-expanded command and its `alias -L` and
+  `alias -Ls` output, bash the raw command from history and its `alias` output; both pass the
+  exit code)
   -> tipun analyze
   -> lexer -> parser -> Chain of pipelines (joined by &&)
   -> rules: fn(&Pipeline) -> Option<Rewrite>   (pure, no I/O), tried on each pipeline up to
@@ -70,15 +71,17 @@ aliases (`cat` -> `bat`) and prefixes (`sudo`, `time`); builtins earlier in a ch
 - `tipun analyze --command <CMD> [--expanded <CMD>] [--aliases <TEXT>] [--exit-code <N>]
   [--columns <N>]`: hook entry point; draws a box when stderr is a terminal wide enough, plain
   lines otherwise; always exits 0 and never prints errors (only with `TIPUN_DEBUG=1`).
-  `--aliases` takes the output of bash's `alias` or zsh's `alias -L`; without `--expanded` tipun
-  expands command words itself and stays silent on aliases it cannot expand safely. A suggestion
-  that runs a command the user did not type (`egrep` -> `grep -E`) is shown only when `--aliases`
-  shows that command is not an alias
+  `--aliases` takes the output of bash's `alias` or zsh's `alias -L; alias -Ls` (`alias -L` alone
+  leaves out suffix aliases); without `--expanded` tipun expands command words itself and stays
+  silent on aliases it cannot expand safely. A suggestion that runs a command the user did not
+  type (`egrep` -> `grep -E`) is shown only when `--aliases` shows that command is not an alias
 - `tipun init zsh|bash`: prints the embedded shell integration
 - `tipun update [--quiet]`: installs the latest release over a copy installed by `install.sh`
-- `tipun report [--file PATH] [--shell zsh|bash]`: reads the history file (`--file`, else
-  `$HISTFILE`, else `~/.zsh_history` or `~/.bash_history` by `--shell` or `$SHELL`), runs every
-  entry through the rules and prints counts. It writes nothing; `analyze` never reads history
+- `tipun report [--file PATH] [--shell zsh|bash] [--aliases <TEXT>]`: reads the history file
+  (`--file`, else `$HISTFILE`, else `~/.zsh_history` or `~/.bash_history` by `--shell` or
+  `$SHELL`), runs every entry through the rules and prints counts, plus alias suggestions for
+  frequent commands whose names avoid shell builtins, commands on `PATH` and the `--aliases`
+  names. It writes nothing; `analyze` never reads history
 
 Env: `TIPUN_DISABLE`, `TIPUN_DEBUG`, `TIPUN_NO_UPDATE`, `TIPUN_STATE_DIR`. Silent and no update
 check when `CI` is set; no tip when the exit code is non-zero. State lives in `$TIPUN_STATE_DIR`,

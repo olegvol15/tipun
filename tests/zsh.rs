@@ -75,3 +75,14 @@ fn hook_is_silent_for_failures_aliases_and_other_commands() {
     assert_eq!(stderr.matches("tipun").count(), 1, "stderr: {stderr:?}");
     assert!(stderr.ends_with(tip), "stderr: {stderr:?}");
 }
+
+#[test]
+fn hook_passes_suffix_and_quoted_aliases() {
+    let stderr = run_interactive_zsh(
+        "suffix",
+        &["alias -s txt=less", "alias '['=:", "sort words.txt | uniq"],
+    );
+    let tip =
+        "tipun tip: sort -u words.txt\n  sort -u drops duplicate lines itself, no need for uniq.\n";
+    assert!(stderr.ends_with(tip), "stderr: {stderr:?}");
+}
