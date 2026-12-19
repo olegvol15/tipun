@@ -585,6 +585,30 @@ fn report_finds_typos_in_the_wrong_keyboard_layout() {
 }
 
 #[test]
+fn report_skips_git_aliases_that_look_like_typos() {
+    let dir = state_dir("report-git-aliases");
+    fs::write(dir.join("history"), "git lg -1\ngit log -1\n".repeat(2)).expect("write history");
+    fs::write(dir.join("with"), "[alias]\n\tlg = log\n").expect("write git config");
+    fs::write(dir.join("without"), "").expect("write git config");
+    let history = dir.join("history");
+    let history = history.to_str().expect("utf-8 path");
+    let typo = "     2  git lg -> git log\n";
+    for (config, reported) in [("with", false), ("without", true)] {
+        let config = dir.join(config);
+        let output = tipun_with_env(
+            &["report", "--shell", "bash", "--file", history],
+            &[
+                ("GIT_CONFIG_GLOBAL", config.to_str().expect("utf-8 path")),
+                ("GIT_CONFIG_NOSYSTEM", "1"),
+            ],
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(stdout.contains(typo), reported, "stdout: {stdout}");
+    }
+    fs::remove_dir_all(dir).expect("remove dir");
+}
+
+#[test]
 fn report_fails_on_a_missing_file() {
     let output = tipun(&["report", "--shell", "zsh", "--file", "/nonexistent/history"]);
     assert_eq!(output.status.code(), Some(1));

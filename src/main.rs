@@ -18,7 +18,7 @@ use std::fs;
 use std::io::{self, IsTerminal};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
-use std::process::ExitCode;
+use std::process::{self, ExitCode};
 
 use clap::{Parser, Subcommand, ValueEnum};
 
@@ -163,9 +163,17 @@ fn report(file: Option<PathBuf>, shell: Option<Shell>, aliases: Option<&str>) ->
             })
             || executable_on_path(name)
     };
+    let git_aliases = git_aliases();
+    let is_git_command = |word: &str| {
+        git_aliases
+            .as_ref()
+            .is_none_or(|aliases| aliases.iter().any(|alias| alias.eq_ignore_ascii_case(word)))
+            || executable_on_path(&format!("git-{word}"))
+    };
     let lookup = slips::Lookup {
         is_shell_name: &is_taken,
         is_runnable: &is_runnable,
+        is_git_command: &is_git_command,
     };
     let summary = report::summarize(&entries, alias_list.as_deref(), &lookup);
     print!(
@@ -183,6 +191,26 @@ fn report(file: Option<PathBuf>, shell: Option<Shell>, aliases: Option<&str>) ->
 fn on_path(name: &str) -> bool {
     env::var_os("PATH")
         .is_some_and(|path| env::split_paths(&path).any(|dir| dir.join(name).is_file()))
+}
+
+// None when git cannot be asked; then every git word may be an alias. Exit code 1 means none.
+fn git_aliases() -> Option<Vec<String>> {
+    let output = process::Command::new("git")
+        .args(["config", "--get-regexp", r"^alias\."])
+        .stdin(process::Stdio::null())
+        .stderr(process::Stdio::null())
+        .output()
+        .ok()?;
+    if !output.status.success() && output.status.code() != Some(1) {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let aliases = text
+        .lines()
+        .filter_map(|line| line.strip_prefix("alias."))
+        .map(|line| line.split_whitespace().next().unwrap_or(line).to_string())
+        .collect();
+    Some(aliases)
 }
 
 fn executable_on_path(name: &str) -> bool {

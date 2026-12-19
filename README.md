@@ -132,7 +132,7 @@ function (`set`, `declare`, `source`) and your aliases are never part of one.
 
 The report also lists typos you fixed in the next command twice or more: a command name that is
 not a command (`cluade` -> `claude`, or `св` -> `cd` typed with the Russian keyboard layout) or a
-git subcommand (`git puah` -> `git push`). A mistyped command name gets an alias such as
+git subcommand (`git puah` -> `git push`; your git aliases and `git-*` commands are skipped). A mistyped command name gets an alias such as
 `alias cluade=claude`, and zsh users get a pointer to `setopt correct`.
 
 ## Updates

@@ -220,6 +220,7 @@ mod tests {
     const NOTHING: Lookup = Lookup {
         is_shell_name: &nothing,
         is_runnable: &nothing,
+        is_git_command: &nothing,
     };
 
     fn summarize_all(entries: &[String]) -> Report {
@@ -308,6 +309,7 @@ mod tests {
         let lookup = Lookup {
             is_shell_name: &gs,
             is_runnable: &nothing,
+            is_git_command: &nothing,
         };
         let report = summarize(&lines, None, &lookup);
         assert_eq!(
@@ -360,6 +362,7 @@ mod tests {
         let lookup = Lookup {
             is_shell_name: &claude,
             is_runnable: &claude,
+            is_git_command: &nothing,
         };
         let report = summarize(&lines, Some(&[]), &lookup);
         let typos = "Typos you fixed in the next command, 2 times or more:\n     \

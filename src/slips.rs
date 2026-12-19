@@ -48,6 +48,7 @@ pub struct Slip {
 pub struct Lookup<'a> {
     pub is_shell_name: &'a dyn Fn(&str) -> bool,
     pub is_runnable: &'a dyn Fn(&str) -> bool,
+    pub is_git_command: &'a dyn Fn(&str) -> bool,
 }
 
 // A slip is an entry followed by the same entry with one word fixed: a command name that is not a
@@ -104,7 +105,8 @@ fn slip(typed: &str, next: &str, lookup: &Lookup) -> Option<(String, String, boo
             && is_bare(wrong)
             && one_edit(wrong, right)
             && GIT_SUBCOMMANDS.contains(&right)
-            && !GIT_SUBCOMMANDS.contains(&wrong) =>
+            && !GIT_SUBCOMMANDS.contains(&wrong)
+            && !(lookup.is_git_command)(wrong) =>
         {
             Some((format!("git {wrong}"), format!("git {right}"), false))
         }
@@ -179,6 +181,7 @@ mod tests {
         let lookup = Lookup {
             is_shell_name: &known,
             is_runnable: &runnable,
+            is_git_command: &|word| word == "lg",
         };
         find(&entries, &lookup, is_taken)
     }
@@ -259,6 +262,7 @@ mod tests {
             twice(["gti a", "git b"]),
             twice(["git puah", "git psuh"]),
             twice(["clade", "claudex"]),
+            twice(["git lg", "git log"]),
         ]
         .concat();
         assert_eq!(slips(&history, |_| false), vec![]);
