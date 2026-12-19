@@ -1,5 +1,5 @@
-// From bash 5.3 (`compgen -b`, `compgen -k`) and zsh 5.9 with every bundled module loaded
-// (`${(k)builtins}`, `${(k)reswords}`); modules such as zsh/zpty add builtins.
+// From bash 5.3 (`compgen -b`, `compgen -k`) and zsh 5.9 (`${(k)builtins}`, `${(k)reswords}`),
+// plus the builtins zsh's bundled modules add once loaded (zsh/zpty, zsh/files, ...).
 const BASH_BUILTINS: &[&str] = &[
     ":",
     ".",
@@ -79,13 +79,8 @@ const ZSH_BUILTINS: &[&str] = &[
     "break",
     "builtin",
     "bye",
-    "cap",
     "cd",
     "chdir",
-    "chgrp",
-    "chmod",
-    "chown",
-    "clone",
     "command",
     "compadd",
     "comparguments",
@@ -110,7 +105,6 @@ const ZSH_BUILTINS: &[&str] = &[
     "emulate",
     "enable",
     "eval",
-    "example",
     "exec",
     "exit",
     "export",
@@ -119,7 +113,6 @@ const ZSH_BUILTINS: &[&str] = &[
     "fg",
     "float",
     "functions",
-    "getcap",
     "getln",
     "getopts",
     "hash",
@@ -129,16 +122,10 @@ const ZSH_BUILTINS: &[&str] = &[
     "kill",
     "let",
     "limit",
-    "ln",
     "local",
     "log",
     "logout",
-    "mkdir",
-    "mv",
     "noglob",
-    "pcre_compile",
-    "pcre_match",
-    "pcre_study",
     "popd",
     "print",
     "printf",
@@ -151,23 +138,12 @@ const ZSH_BUILTINS: &[&str] = &[
     "readonly",
     "rehash",
     "return",
-    "rm",
-    "rmdir",
     "sched",
     "set",
-    "setcap",
     "setopt",
     "shift",
     "source",
-    "stat",
-    "strftime",
     "suspend",
-    "sync",
-    "syserror",
-    "sysopen",
-    "sysread",
-    "sysseek",
-    "syswrite",
     "test",
     "times",
     "trap",
@@ -189,6 +165,38 @@ const ZSH_BUILTINS: &[&str] = &[
     "where",
     "which",
     "zcompile",
+    "zformat",
+    "zle",
+    "zmodload",
+    "zparseopts",
+    "zregexparse",
+    "zstyle",
+];
+const ZSH_MODULE_BUILTINS: &[&str] = &[
+    "cap",
+    "chgrp",
+    "chmod",
+    "chown",
+    "clone",
+    "example",
+    "getcap",
+    "ln",
+    "mkdir",
+    "mv",
+    "pcre_compile",
+    "pcre_match",
+    "pcre_study",
+    "rm",
+    "rmdir",
+    "setcap",
+    "stat",
+    "strftime",
+    "sync",
+    "syserror",
+    "sysopen",
+    "sysread",
+    "sysseek",
+    "syswrite",
     "zcurses",
     "zdelattr",
     "zf_chgrp",
@@ -200,20 +208,14 @@ const ZSH_BUILTINS: &[&str] = &[
     "zf_rm",
     "zf_rmdir",
     "zf_sync",
-    "zformat",
     "zgetattr",
-    "zle",
     "zlistattr",
-    "zmodload",
-    "zparseopts",
     "zprof",
     "zpty",
-    "zregexparse",
     "zselect",
     "zsetattr",
     "zsocket",
     "zstat",
-    "zstyle",
     "zsystem",
     "ztcp",
 ];
@@ -252,6 +254,11 @@ const ZSH_KEYWORDS: &[&str] = &[
 ];
 
 pub fn is_shell_word(name: &str) -> bool {
+    is_default_word(name) || ZSH_MODULE_BUILTINS.contains(&name)
+}
+
+// Without zsh modules, whose builtins (`zpty`, the zsh/files `mkdir`) are not loaded by default.
+pub fn is_default_word(name: &str) -> bool {
     [BASH_BUILTINS, BASH_KEYWORDS, ZSH_BUILTINS, ZSH_KEYWORDS]
         .iter()
         .any(|words| words.contains(&name))
@@ -271,5 +278,7 @@ mod tests {
         for word in ["git", "gs", "ls", "grep"] {
             assert!(!is_shell_word(word), "{word:?}");
         }
+        assert!(is_default_word("declare") && is_default_word("."));
+        assert!(!is_default_word("zpty") && !is_default_word("mkdir"));
     }
 }

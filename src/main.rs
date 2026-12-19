@@ -1,5 +1,6 @@
 mod args;
 mod expanded;
+mod functions;
 mod history;
 mod lexer;
 mod parser;
@@ -141,16 +142,17 @@ fn report(file: Option<PathBuf>, shell: Option<Shell>, aliases: Option<&str>) ->
         }
     };
     let entries = history::entries(&bytes, &shell);
-    let aliases = aliases.map(expanded::alias_names);
+    let alias_list = aliases.and_then(expanded::alias_list);
+    let alias_names = aliases.map(expanded::alias_names);
     let is_taken = |name: &str| {
         shell_words::is_shell_word(name)
-            || aliases
+            || alias_names
                 .as_ref()
-                .is_some_and(|aliases| aliases.iter().any(|alias| alias == name))
+                .is_some_and(|names| names.iter().any(|alias| alias == name))
             || on_path(name)
     };
-    let summary = report::summarize(&entries, is_taken);
-    let hint = match (&aliases, shell) {
+    let summary = report::summarize(&entries, alias_list.as_deref(), is_taken);
+    let hint = match (&alias_list, shell) {
         (Some(_), _) => None,
         (None, Shell::Zsh) => Some(r#"tipun report --aliases "$(alias -L; alias -Ls)""#),
         (None, Shell::Bash) => Some(r#"tipun report --aliases "$(alias)""#),

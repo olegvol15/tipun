@@ -516,6 +516,56 @@ fn report_never_suggests_a_shell_builtin_name() {
 }
 
 #[test]
+fn report_suggests_functions_that_need_their_arguments() {
+    let dir = state_dir("report-functions");
+    let history: String = (0..10).map(|i| format!("mkdir 'd{i}'\nls\n")).collect();
+    fs::write(dir.join("history"), history).expect("write history");
+    let history = dir.join("history");
+    let history = history.to_str().expect("utf-8 path");
+    let output = tipun(&[
+        "report",
+        "--shell",
+        "bash",
+        "--file",
+        history,
+        "--aliases",
+        "",
+    ]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let definition = stdout
+        .lines()
+        .map(str::trim)
+        .find(|line| line.starts_with("ml() {"))
+        .unwrap_or_else(|| panic!("no function in {stdout}"));
+    assert!(
+        !stdout.contains("tipun report --aliases"),
+        "stdout: {stdout}"
+    );
+
+    for shell in [["bash", "--norc"], ["zsh", "-f"]] {
+        let work = dir.join(shell[0]);
+        fs::create_dir(&work).expect("create work dir");
+        let script = format!("{definition}\nml; echo \"rc=$?\"\nml 'new dir' > /dev/null\n");
+        let output = std::process::Command::new(shell[0])
+            .args([shell[1], "-c", &script])
+            .current_dir(&work)
+            .output()
+            .expect("run shell");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "rc=1\n",
+            "{shell:?}"
+        );
+        let created: Vec<_> = fs::read_dir(&work)
+            .expect("read work dir")
+            .map(|entry| entry.expect("entry").file_name())
+            .collect();
+        assert_eq!(created, vec!["new dir"], "{shell:?}");
+    }
+    fs::remove_dir_all(dir).expect("remove dir");
+}
+
+#[test]
 fn report_fails_on_a_missing_file() {
     let output = tipun(&["report", "--shell", "zsh", "--file", "/nonexistent/history"]);
     assert_eq!(output.status.code(), Some(1));
