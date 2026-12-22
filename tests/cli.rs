@@ -597,6 +597,7 @@ fn report_skips_git_aliases_that_look_like_typos() {
         ("with", "", false),
         ("without", "", true),
         ("without", "alias -g lg=log", false),
+        ("without", "alias git=echo", false),
     ];
     for (config, aliases, reported) in cases {
         let config = dir.join(config);
