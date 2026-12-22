@@ -26,31 +26,73 @@ type Rule = fn(&Pipeline) -> Option<Rewrite>;
 // A chain rule may only rewrite the first `usable` pipelines, but it sees the whole chain.
 type ChainRule = fn(chain: &Chain, usable: usize) -> Option<Suggestion>;
 
-const CHAIN_RULES: &[ChainRule] = &[
-    mkdir_parents::check,
-    merge_repeated::check,
-    cd_parent::check,
-    git::branch_switch::check,
-    git::stash_pop::check,
+struct Named<F> {
+    name: &'static str,
+    example: &'static str,
+    check: F,
+}
+
+const fn named<F>(name: &'static str, example: &'static str, check: F) -> Named<F> {
+    Named {
+        name,
+        example,
+        check,
+    }
+}
+
+const CHAIN_RULES: &[Named<ChainRule>] = &[
+    named(
+        "mkdir-parents",
+        "mkdir a && mkdir a/b",
+        mkdir_parents::check,
+    ),
+    named(
+        "merge-repeated",
+        "touch a && touch b",
+        merge_repeated::check,
+    ),
+    named("cd-parent", "cd .. && cd ..", cd_parent::check),
+    named(
+        "git-branch-switch",
+        "git branch x && git checkout x",
+        git::branch_switch::check,
+    ),
+    named(
+        "git-stash-pop",
+        "git stash apply && git stash drop",
+        git::stash_pop::check,
+    ),
 ];
 
-const RULES: &[Rule] = &[
-    git::stash::check,
-    git::log::check,
-    text::egrep::check,
-    bundle_flags::check,
+const RULES: &[Named<Rule>] = &[
+    named("git-stash", "git stash save wip", git::stash::check),
+    named(
+        "git-log",
+        "git log --pretty=oneline --abbrev-commit",
+        git::log::check,
+    ),
+    named("egrep", "egrep 'a|b' file", text::egrep::check),
+    named("bundle-flags", "ls -l -a", bundle_flags::check),
 ];
 
 // These may change the exit status, which decides whether the rest of an `&&` chain runs. Merging
 // stages does: `cat missing | sort` exits 0 with sort's status, `sort missing` exits 2.
-const LAST_PIPELINE_RULES: &[Rule] = &[
-    git::checkout::check,
-    git::reset::check,
-    text::useless_cat::check,
-    text::sort_uniq::check,
-    text::grep_count::check,
-    text::grep_head::check,
-    text::grep_v_merge::check,
+const LAST_PIPELINE_RULES: &[Named<Rule>] = &[
+    named("git-checkout", "git checkout -b x", git::checkout::check),
+    named("git-reset", "git reset HEAD f", git::reset::check),
+    named("useless-cat", "cat file | grep x", text::useless_cat::check),
+    named("sort-uniq", "sort file | uniq", text::sort_uniq::check),
+    named("grep-count", "grep x file | wc -l", text::grep_count::check),
+    named(
+        "grep-head",
+        "grep x file | head -n 5",
+        text::grep_head::check,
+    ),
+    named(
+        "grep-v-merge",
+        "grep -v x file | grep -v y",
+        text::grep_v_merge::check,
+    ),
 ];
 
 // Builtins that change how later commands run (`exec > out` redirects everything after it), and
@@ -102,34 +144,45 @@ const SHELL_STATE_BUILTINS: &[&str] = &[
     "zmodload",
 ];
 
-pub fn rewrite(chain: &Chain) -> Option<Suggestion> {
+// Every rule's name and an example command it rewrites.
+pub fn examples() -> Vec<(&'static str, &'static str)> {
+    let chain = CHAIN_RULES.iter().map(|rule| (rule.name, rule.example));
+    let pipeline = RULES.iter().chain(LAST_PIPELINE_RULES);
+    chain
+        .chain(pipeline.map(|rule| (rule.name, rule.example)))
+        .collect()
+}
+
+// The suggestion and the name of the rule that made it.
+pub fn rewrite(chain: &Chain) -> Option<(&'static str, Suggestion)> {
     let last = chain.pipelines.len().saturating_sub(1);
     let unchanged_state = chain
         .pipelines
         .iter()
         .position(changes_shell_state)
         .unwrap_or(chain.pipelines.len());
-    if let Some(suggestion) = CHAIN_RULES
+    if let Some(found) = CHAIN_RULES
         .iter()
-        .find_map(|rule| rule(chain, unchanged_state))
+        .find_map(|rule| Some((rule.name, (rule.check)(chain, unchanged_state)?)))
     {
-        return Some(suggestion);
+        return Some(found);
     }
     chain.pipelines[..unchanged_state]
         .iter()
         .enumerate()
         .find_map(|(i, pipeline)| {
             let last_only = LAST_PIPELINE_RULES.iter().filter(|_| i == last);
-            let rewrite = RULES
+            let (rule, rewrite) = RULES
                 .iter()
                 .chain(last_only)
-                .find_map(|rule| rule(pipeline))?;
+                .find_map(|rule| Some((rule.name, (rule.check)(pipeline)?)))?;
             let mut pipelines = chain.pipelines.clone();
             pipelines[i] = rewrite.pipeline;
-            Some(Suggestion {
+            let suggestion = Suggestion {
                 chain: Chain { pipelines },
                 explanation: rewrite.explanation,
-            })
+            };
+            Some((rule, suggestion))
         })
 }
 
@@ -314,7 +367,7 @@ mod tests {
             ),
         ];
         for (input, expected) in cases {
-            let suggestion = rewrite(&parse_chain(input)).expect("input must be rewritten");
+            let (_, suggestion) = rewrite(&parse_chain(input)).expect("input must be rewritten");
             assert_eq!(render(&suggestion.chain), expected, "input: {input:?}");
         }
         let silent = [
@@ -443,7 +496,7 @@ mod tests {
         }
     }
 
-    fn readme_examples() -> Vec<(String, String)> {
+    fn readme_examples() -> Vec<(String, String, String)> {
         let mut examples = Vec::new();
         for row in include_str!("../../README.md").lines() {
             if !row.starts_with("| `") {
@@ -460,11 +513,15 @@ mod tests {
                         .collect()
                 })
                 .collect();
-            let [_, typed, suggested, _] = cells.as_slice() else {
-                panic!("README row has two cells: {row}");
+            let [_, typed, suggested, rule, _] = cells.as_slice() else {
+                panic!("README row has three cells: {row}");
+            };
+            let [rule] = rule.as_slice() else {
+                panic!("README row names one rule: {row}");
             };
             assert_eq!(typed.len(), suggested.len(), "README row: {row}");
-            examples.extend(typed.iter().cloned().zip(suggested.iter().cloned()));
+            let pairs = typed.iter().cloned().zip(suggested.iter().cloned());
+            examples.extend(pairs.map(|(typed, suggested)| (typed, suggested, rule.clone())));
         }
         examples
     }
@@ -473,32 +530,36 @@ mod tests {
     fn readme_examples_get_their_suggestions() {
         let examples = readme_examples();
         assert!(examples.len() > 10, "README table not found");
-        for (typed, suggested) in examples {
-            let suggestion = rewrite(&parse_chain(&typed)).map(|s| render(&s.chain));
-            assert_eq!(suggestion.as_deref(), Some(suggested.as_str()), "{typed:?}");
+        for (typed, suggested, rule) in examples {
+            let found = rewrite(&parse_chain(&typed));
+            let found = found.map(|(name, s)| (name.to_string(), render(&s.chain)));
+            assert_eq!(found, Some((rule, suggested)), "{typed:?}");
+        }
+    }
+
+    #[test]
+    fn every_example_gets_a_suggestion_from_its_own_rule() {
+        let mut names = Vec::new();
+        for (name, example) in examples() {
+            let found = rewrite(&parse_chain(example)).map(|(rule, _)| rule);
+            assert_eq!(found, Some(name), "{example:?}");
+            assert!(
+                name.chars().all(|c| c.is_ascii_lowercase() || c == '-'),
+                "{name}"
+            );
+            assert!(!names.contains(&name), "{name} named twice");
+            names.push(name);
         }
     }
 
     #[test]
     fn every_rule_has_a_readme_example() {
-        let examples = readme_examples();
-        let fires = |apply: &dyn Fn(&Chain) -> Option<Chain>| {
-            examples.iter().any(|(typed, suggested)| {
-                apply(&parse_chain(typed)).is_some_and(|chain| render(&chain) == *suggested)
-            })
-        };
-        for (i, rule) in CHAIN_RULES.iter().enumerate() {
-            let apply = |chain: &Chain| rule(chain, chain.pipelines.len()).map(|s| s.chain);
-            assert!(fires(&apply), "CHAIN_RULES[{i}] has no README example");
-        }
-        for (i, rule) in RULES.iter().chain(LAST_PIPELINE_RULES).enumerate() {
-            let apply = |chain: &Chain| match chain.pipelines.as_slice() {
-                [pipeline] => rule(pipeline).map(|rewrite| Chain {
-                    pipelines: vec![rewrite.pipeline],
-                }),
-                _ => None,
-            };
-            assert!(fires(&apply), "pipeline rule {i} has no README example");
+        let rows = readme_examples();
+        for (name, _) in examples() {
+            assert!(
+                rows.iter().any(|(_, _, rule)| rule == name),
+                "{name} has no README row"
+            );
         }
     }
 }

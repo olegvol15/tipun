@@ -57,6 +57,7 @@ enum Command {
         #[arg(long)]
         quiet: bool,
     },
+    Rules,
     Report {
         #[arg(long)]
         file: Option<PathBuf>,
@@ -109,6 +110,10 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Command::Update { quiet } => update(quiet),
+        Command::Rules => {
+            print!("{}", list_rules());
+            ExitCode::SUCCESS
+        }
         Command::Report {
             file,
             shell,
@@ -283,9 +288,27 @@ fn update(quiet: bool) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+fn list_rules() -> String {
+    let mut examples = rules::examples();
+    examples.sort();
+    let mut out = String::new();
+    for (name, example) in examples {
+        // A test checks that every example gets a suggestion from its own rule.
+        let Some((_, suggestion)) = parse(example).and_then(|chain| rules::rewrite(&chain)) else {
+            continue;
+        };
+        let rendered = render::render(&suggestion.chain);
+        out.push_str(&format!(
+            "{name}\n        {example}  ->  {rendered}\n        {}\n",
+            suggestion.explanation
+        ));
+    }
+    out
+}
+
 fn suggest(command: &str) -> ExitCode {
     match parse(command).and_then(|chain| rules::rewrite(&chain)) {
-        Some(rewrite) => {
+        Some((_, rewrite)) => {
             println!("{}", render::render(&rewrite.chain));
             ExitCode::SUCCESS
         }
@@ -315,7 +338,7 @@ fn analyze(command: &str, shell: &ShellContext, exit_code: i32, columns: Option<
     let Some(chain) = parse(command) else {
         return;
     };
-    let Some(rewrite) = rules::rewrite(&chain) else {
+    let Some((_, rewrite)) = rules::rewrite(&chain) else {
         return;
     };
     let from_aliases;

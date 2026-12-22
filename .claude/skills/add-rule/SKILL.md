@@ -55,12 +55,14 @@ Also check that the suggestion parses again and that the rule returns `None` on 
   exists; do not add a global capability table.
 - Build the new pipeline from the original words' `raw` text so quoting is preserved; only
   inserted words (like `-c`) are new.
-- Register the rule in the `RULES` list, ordered by priority. A rule whose suggestion can exit
+- Register the rule in the `RULES` list, ordered by priority, as
+  `named("kebab-name", "example command", module::check)`. The name is stable (users skip rules
+  by it), so pick it once; the example must get its suggestion from this rule. A rule whose suggestion can exit
   with a different status, even on an error path, goes in `LAST_PIPELINE_RULES`: in `a && b`, the
   status decides if `b` runs. Merging pipeline stages always can (`cat missing | sort` exits 0).
 - Write a short, plain explanation string for the tip (no emoji).
-- Add a row to the README table (`You type | tipun suggests`). `rules::tests` checks every row
-  against the rules and fails if a registered rule has no row.
+- Add a row to the README table (`You type | tipun suggests | Rule`). `rules::tests` checks every
+  row and example against the rules and fails if a registered rule has no row.
 
 ## 4. Differential test
 

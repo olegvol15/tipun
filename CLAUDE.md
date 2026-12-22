@@ -55,8 +55,9 @@ Every rule MUST have:
   checklist
 - positive, negative, edge-case and intentionally-silent unit tests
 - differential tests that run the original and the suggestion on fixtures and compare output
-- a row in the README table: a test checks every row against the rules and that every rule has
-  one
+- a stable kebab-case name and an example in its entry in `src/rules/mod.rs`, and a row in the
+  README table naming it: tests check every row and example against the rules and that every
+  rule has a row
 
 Known traps: `wc FILE` prints the filename (use `wc < FILE`); `sort -u` is not `sort | uniq` with
 `-f`/`-n`/`-k`; `grep -c` is not `grep | wc -l` with `-o` or context flags; `grep -r` with no file
@@ -77,6 +78,7 @@ aliases (`cat` -> `bat`) and prefixes (`sudo`, `time`); builtins earlier in a ch
   type (`egrep` -> `grep -E`) is shown only when `--aliases` shows that command is not an alias
 - `tipun init zsh|bash`: prints the embedded shell integration
 - `tipun update [--quiet]`: installs the latest release over a copy installed by `install.sh`
+- `tipun rules`: prints every rule's name, its example rewritten, and the explanation
 - `tipun report [--file PATH] [--shell zsh|bash] [--aliases <TEXT>]`: reads the history file
   (`--file`, else `$HISTFILE`, else `~/.zsh_history` or `~/.bash_history` by `--shell` or
   `$SHELL`), runs every entry through the rules and prints counts, plus alias suggestions for
