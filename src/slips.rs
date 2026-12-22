@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::iter;
 
 pub const MIN_SLIPS: usize = 2;
 const MAX_SLIPS: usize = 8;
@@ -54,9 +55,13 @@ pub struct Lookup<'a> {
 // A slip is an entry followed by the same entry with one word fixed: a command name that is not a
 // command, or a git subcommand. Only bare words count, so a suggested alias is a literal name.
 pub fn find(entries: &[String], lookup: &Lookup, is_taken: impl Fn(&str) -> bool) -> Vec<Slip> {
+    let commands: Vec<Option<Vec<String>>> = entries.iter().map(|entry| words(entry)).collect();
     let mut counts: HashMap<(String, String, bool), usize> = HashMap::new();
-    for pair in entries.windows(2) {
-        if let Some(slip) = slip(&pair[0], &pair[1], lookup) {
+    for pair in commands.windows(2) {
+        let [Some(typed), Some(next)] = pair else {
+            continue;
+        };
+        if let Some(slip) = slip(typed, next, lookup) {
             *counts.entry(slip).or_default() += 1;
         }
     }
@@ -82,9 +87,23 @@ pub fn find(entries: &[String], lookup: &Lookup, is_taken: impl Fn(&str) -> bool
     slips
 }
 
-fn slip(typed: &str, next: &str, lookup: &Lookup) -> Option<(String, String, bool)> {
-    let typed: Vec<&str> = typed.split_whitespace().collect();
-    let next: Vec<&str> = next.split_whitespace().collect();
+// The words of an entry that is one simple command, as typed; None for anything else.
+fn words(entry: &str) -> Option<Vec<String>> {
+    let chain = crate::parse(entry)?;
+    let [pipeline] = chain.pipelines.as_slice() else {
+        return None;
+    };
+    let [command] = pipeline.stages.as_slice() else {
+        return None;
+    };
+    if !command.redirects.is_empty() {
+        return None;
+    }
+    let words = iter::once(&command.name).chain(&command.args);
+    Some(words.map(|word| word.raw.clone()).collect())
+}
+
+fn slip(typed: &[String], next: &[String], lookup: &Lookup) -> Option<(String, String, bool)> {
     if typed.len() != next.len() {
         return None;
     }
@@ -92,7 +111,7 @@ fn slip(typed: &str, next: &str, lookup: &Lookup) -> Option<(String, String, boo
     let (Some(i), None) = (differing.next(), differing.next()) else {
         return None;
     };
-    let (wrong, right) = (typed[i], next[i]);
+    let (wrong, right) = (typed[i].as_str(), next[i].as_str());
     if !is_bare(right) {
         return None;
     }
@@ -263,6 +282,10 @@ mod tests {
             twice(["git puah", "git psuh"]),
             twice(["clade", "claudex"]),
             twice(["git lg", "git log"]),
+            twice(["lss () { :; }", "ls () { :; }"]),
+            twice(["git\npuah", "git\npush"]),
+            twice(["lss > out", "ls > out"]),
+            twice(["lss | wc", "ls | wc"]),
         ]
         .concat();
         assert_eq!(slips(&history, |_| false), vec![]);
