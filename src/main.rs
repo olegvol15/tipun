@@ -9,17 +9,20 @@ mod report;
 mod rules;
 mod shell_words;
 mod shortcuts;
+mod slips;
 mod tip;
 mod update;
 
 use std::env;
 use std::fs;
 use std::io::{self, IsTerminal};
-use std::path::PathBuf;
-use std::process::ExitCode;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{self, ExitCode};
 
 use clap::{Parser, Subcommand, ValueEnum};
 
+use expanded::AliasKind;
 use lexer::{Redirect, Word};
 use parser::Chain;
 
@@ -151,15 +154,48 @@ fn report(file: Option<PathBuf>, shell: Option<Shell>, aliases: Option<&str>) ->
                 .is_some_and(|names| names.iter().any(|alias| alias == name))
             || on_path(name)
     };
-    let summary = report::summarize(&entries, alias_list.as_deref(), is_taken);
-    let hint = match (&alias_list, shell) {
-        (Some(_), _) => None,
-        (None, Shell::Zsh) => Some(r#"tipun report --aliases "$(alias -L; alias -Ls)""#),
-        (None, Shell::Bash) => Some(r#"tipun report --aliases "$(alias)""#),
+    let is_runnable = |name: &str| {
+        shell_words::is_builtin(name, &shell)
+            || alias_list.as_ref().is_some_and(|aliases| {
+                aliases
+                    .iter()
+                    .any(|(kind, alias)| *kind == AliasKind::Command && alias == name)
+            })
+            || executable_on_path(name)
     };
+    let git_aliases = git_aliases();
+    let git_exec_path = git_exec_path();
+    let is_alias = |name: &str| {
+        alias_names
+            .as_ref()
+            .is_some_and(|names| names.iter().any(|alias| alias == name))
+    };
+    // An aliased `git` may not run git; zsh global aliases also replace the word after `git`.
+    let is_git_command = |word: &str| {
+        is_alias("git")
+            || is_alias(word)
+            || git_aliases
+                .as_ref()
+                .is_none_or(|aliases| aliases.iter().any(|alias| alias.eq_ignore_ascii_case(word)))
+            || git_exec_path
+                .as_ref()
+                .is_none_or(|dir| is_executable(&dir.join(format!("git-{word}"))))
+            || executable_on_path(&format!("git-{word}"))
+    };
+    let lookup = slips::Lookup {
+        is_shell_name: &is_taken,
+        is_runnable: &is_runnable,
+        is_git_command: &is_git_command,
+    };
+    let summary = report::summarize(&entries, alias_list.as_deref(), &lookup);
     print!(
         "{}",
-        report::render(&summary, &path.display().to_string(), hint)
+        report::render(
+            &summary,
+            &path.display().to_string(),
+            &shell,
+            alias_list.is_some()
+        )
     );
     ExitCode::SUCCESS
 }
@@ -167,6 +203,48 @@ fn report(file: Option<PathBuf>, shell: Option<Shell>, aliases: Option<&str>) ->
 fn on_path(name: &str) -> bool {
     env::var_os("PATH")
         .is_some_and(|path| env::split_paths(&path).any(|dir| dir.join(name).is_file()))
+}
+
+// None when git cannot be asked; then every git word may be an alias. Exit code 1 means none.
+fn git_aliases() -> Option<Vec<String>> {
+    let output = process::Command::new("git")
+        .args(["config", "--get-regexp", r"^alias\."])
+        .stdin(process::Stdio::null())
+        .stderr(process::Stdio::null())
+        .output()
+        .ok()?;
+    if !output.status.success() && output.status.code() != Some(1) {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let aliases = text
+        .lines()
+        .filter_map(|line| line.strip_prefix("alias."))
+        .map(|line| line.split_whitespace().next().unwrap_or(line).to_string())
+        .collect();
+    Some(aliases)
+}
+
+// git also runs `git-<word>` from its own exec path, which need not be on PATH.
+fn git_exec_path() -> Option<PathBuf> {
+    let output = process::Command::new("git")
+        .arg("--exec-path")
+        .stdin(process::Stdio::null())
+        .stderr(process::Stdio::null())
+        .output()
+        .ok()?;
+    let path = String::from_utf8(output.stdout).ok()?;
+    let path = path.trim_end_matches('\n');
+    (output.status.success() && !path.is_empty()).then(|| PathBuf::from(path))
+}
+
+fn executable_on_path(name: &str) -> bool {
+    env::var_os("PATH")
+        .is_some_and(|path| env::split_paths(&path).any(|dir| is_executable(&dir.join(name))))
+}
+
+fn is_executable(path: &Path) -> bool {
+    fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
 }
 
 fn login_shell() -> Option<Shell> {

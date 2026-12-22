@@ -1,3 +1,5 @@
+use crate::Shell;
+
 // From bash 5.3 (`compgen -b`, `compgen -k`) and zsh 5.9 (`${(k)builtins}`, `${(k)reswords}`),
 // plus the builtins zsh's bundled modules add once loaded (zsh/zpty, zsh/files, ...).
 const BASH_BUILTINS: &[&str] = &[
@@ -264,6 +266,14 @@ pub fn is_default_word(name: &str) -> bool {
         .any(|words| words.contains(&name))
 }
 
+// A builtin the given shell can run without loading a module; keywords are not commands.
+pub fn is_builtin(name: &str, shell: &Shell) -> bool {
+    match shell {
+        Shell::Bash => BASH_BUILTINS.contains(&name),
+        Shell::Zsh => ZSH_BUILTINS.contains(&name),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -280,5 +290,8 @@ mod tests {
         }
         assert!(is_default_word("declare") && is_default_word("."));
         assert!(!is_default_word("zpty") && !is_default_word("mkdir"));
+        assert!(is_builtin("shopt", &Shell::Bash) && !is_builtin("shopt", &Shell::Zsh));
+        assert!(is_builtin("setopt", &Shell::Zsh) && !is_builtin("setopt", &Shell::Bash));
+        assert!(!is_builtin("if", &Shell::Bash) && !is_builtin("zpty", &Shell::Zsh));
     }
 }

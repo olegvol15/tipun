@@ -2,9 +2,11 @@ use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::fmt::Write;
 
+use crate::Shell;
 use crate::expanded::AliasKind;
 use crate::functions::{self, Function};
 use crate::shortcuts::{self, Shortcut};
+use crate::slips::{self, Lookup, Slip};
 
 const TOP_COMMANDS: usize = 10;
 
@@ -16,6 +18,7 @@ pub struct Report {
     pub names: Vec<(String, usize)>,
     pub shortcuts: Vec<Shortcut>,
     pub functions: Vec<Function>,
+    pub slips: Vec<Slip>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,8 +34,9 @@ pub struct TipCount {
 pub fn summarize(
     entries: &[String],
     aliases: Option<&[(AliasKind, String)]>,
-    is_taken: impl Fn(&str) -> bool,
+    lookup: &Lookup,
 ) -> Report {
+    let is_taken = lookup.is_shell_name;
     let mut readable = 0;
     let mut prefixes = HashMap::new();
     let mut steps = Vec::new();
@@ -85,11 +89,16 @@ pub fn summarize(
         .collect();
     names.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     names.truncate(TOP_COMMANDS);
-    let shortcuts = shortcuts::suggest(&prefixes, &is_taken);
+    let shortcuts = shortcuts::suggest(&prefixes, is_taken);
     let functions = aliases.map_or_else(Vec::new, |aliases| {
         functions::suggest(&steps, aliases, |name| {
             is_taken(name) || shortcuts.iter().any(|shortcut| shortcut.name == name)
         })
+    });
+    let slips = slips::find(entries, lookup, |name| {
+        is_taken(name)
+            || shortcuts.iter().any(|shortcut| shortcut.name == name)
+            || functions.iter().any(|function| function.name == name)
     });
     Report {
         commands: entries.len(),
@@ -98,10 +107,11 @@ pub fn summarize(
         names,
         shortcuts,
         functions,
+        slips,
     }
 }
 
-pub fn render(report: &Report, source: &str, alias_hint: Option<&str>) -> String {
+pub fn render(report: &Report, source: &str, shell: &Shell, aliases_known: bool) -> String {
     let mut out = String::new();
     let percent = (report.readable * 100)
         .checked_div(report.commands)
@@ -147,13 +157,36 @@ pub fn render(report: &Report, source: &str, alias_hint: Option<&str>) -> String
             let _ = writeln!(out, "        {}", function.definition);
         }
     }
+    if !report.slips.is_empty() {
+        let _ = writeln!(
+            out,
+            "\nTypos you fixed in the next command, {} times or more:",
+            slips::MIN_SLIPS
+        );
+        for slip in &report.slips {
+            let _ = writeln!(out, "{:>6}  {} -> {}", slip.count, slip.typed, slip.meant);
+            if slip.alias {
+                let _ = writeln!(out, "        alias {}={}", slip.typed, slip.meant);
+            }
+        }
+        if matches!(shell, Shell::Zsh) && report.slips.iter().any(|slip| slip.command) {
+            let _ = writeln!(
+                out,
+                "        zsh can offer the fix for a mistyped command itself:\n        setopt correct"
+            );
+        }
+    }
     if !report.names.is_empty() {
         let _ = writeln!(out, "\nMost used commands:");
         for (name, count) in &report.names {
             let _ = writeln!(out, "{count:>6}  {}", visible(name));
         }
     }
-    if let Some(hint) = alias_hint {
+    let hint = match shell {
+        Shell::Zsh => r#"tipun report --aliases "$(alias -L; alias -Ls)""#,
+        Shell::Bash => r#"tipun report --aliases "$(alias)""#,
+    };
+    if !aliases_known {
         let _ = writeln!(
             out,
             "\nTo skip your own alias names and get function suggestions, run:\n        {hint}"
@@ -180,8 +213,18 @@ fn count(commands: usize) -> String {
 mod tests {
     use super::*;
 
+    fn nothing(_: &str) -> bool {
+        false
+    }
+
+    const NOTHING: Lookup = Lookup {
+        is_shell_name: &nothing,
+        is_runnable: &nothing,
+        is_git_command: &nothing,
+    };
+
     fn summarize_all(entries: &[String]) -> Report {
-        summarize(entries, None, |_| false)
+        summarize(entries, None, &NOTHING)
     }
 
     fn entries(lines: &[&str]) -> Vec<String> {
@@ -246,7 +289,7 @@ mod tests {
     fn renders_the_report() {
         let report = summarize_all(&entries(&["cat f | grep x", "ls"]));
         assert_eq!(
-            render(&report, "hist", None),
+            render(&report, "hist", &Shell::Bash, true),
             "2 commands in hist, tipun can read 2 (100%).\n\
              \n\
              Tips (1 of 2 commands):\n     \
@@ -262,9 +305,15 @@ mod tests {
     #[test]
     fn renders_aliases_for_frequent_commands() {
         let lines = vec!["git status".to_string(); 20];
-        let report = summarize(&lines, None, |name| name == "gs");
+        let gs = |name: &str| name == "gs";
+        let lookup = Lookup {
+            is_shell_name: &gs,
+            is_runnable: &nothing,
+            is_git_command: &nothing,
+        };
+        let report = summarize(&lines, None, &lookup);
         assert_eq!(
-            render(&report, "hist", Some("tipun report --aliases \"$(alias)\"")),
+            render(&report, "hist", &Shell::Bash, false),
             "20 commands in hist, tipun can read 20 (100%).\n\
              \n\
              No command here gets a tip.\n\
@@ -285,9 +334,9 @@ mod tests {
         let lines: Vec<String> = (0..10)
             .flat_map(|i| [format!("mkdir 'd{i}'"), "ls".to_string()])
             .collect();
-        let report = summarize(&lines, Some(&[]), |_| false);
+        let report = summarize(&lines, Some(&[]), &NOTHING);
         assert_eq!(
-            render(&report, "hist", None),
+            render(&report, "hist", &Shell::Bash, true),
             "20 commands in hist, tipun can read 20 (100%).\n\
              \n\
              No command here gets a tip.\n\
@@ -299,14 +348,44 @@ mod tests {
              10  ls\n    \
              10  mkdir\n"
         );
-        assert_eq!(summarize(&lines, None, |_| false).functions, vec![]);
+        assert_eq!(summarize(&lines, None, &NOTHING).functions, vec![]);
+    }
+
+    #[test]
+    fn renders_typos() {
+        let lines: Vec<String> = ["cluade", "claude", "git puah", "git push"]
+            .repeat(2)
+            .iter()
+            .map(|line| line.to_string())
+            .collect();
+        let claude = |name: &str| name == "claude";
+        let lookup = Lookup {
+            is_shell_name: &claude,
+            is_runnable: &claude,
+            is_git_command: &nothing,
+        };
+        let report = summarize(&lines, Some(&[]), &lookup);
+        let typos = "Typos you fixed in the next command, 2 times or more:\n     \
+                     2  cluade -> claude\n        \
+                     alias cluade=claude\n     \
+                     2  git puah -> git push\n";
+        let zsh = render(&report, "hist", &Shell::Zsh, true);
+        assert!(
+            zsh.contains(&format!(
+                "{typos}        zsh can offer the fix for a mistyped command itself:\n        \
+                 setopt correct\n"
+            )),
+            "{zsh}"
+        );
+        let bash = render(&report, "hist", &Shell::Bash, true);
+        assert!(bash.contains(typos) && !bash.contains("setopt"), "{bash}");
     }
 
     #[test]
     fn hides_terminal_controls() {
         let report = summarize_all(&entries(&["\u{1b}]52;c;eA==\u{7}x", "a\u{202e}b"]));
         assert_eq!(
-            render(&report, "h\u{1b}[2J", None),
+            render(&report, "h\u{1b}[2J", &Shell::Bash, true),
             "2 commands in h?[2J, tipun can read 0 (0%).\n\
              \n\
              No command here gets a tip.\n\
@@ -321,7 +400,7 @@ mod tests {
     fn renders_an_empty_history() {
         let report = summarize_all(&[]);
         assert_eq!(
-            render(&report, "hist", None),
+            render(&report, "hist", &Shell::Bash, true),
             "0 commands in hist, tipun can read 0 (0%).\n\nNo command here gets a tip.\n"
         );
     }

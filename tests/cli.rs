@@ -1,4 +1,5 @@
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -561,6 +562,70 @@ fn report_suggests_functions_that_need_their_arguments() {
             .map(|entry| entry.expect("entry").file_name())
             .collect();
         assert_eq!(created, vec!["new dir"], "{shell:?}");
+    }
+    fs::remove_dir_all(dir).expect("remove dir");
+}
+
+#[test]
+fn report_finds_typos_in_the_wrong_keyboard_layout() {
+    let dir = state_dir("report-slips");
+    fs::write(dir.join("history"), "св ..\ncd ..\nсв ..\ncd ..\n").expect("write history");
+    let history = dir.join("history");
+    let history = history.to_str().expect("utf-8 path");
+    let output = tipun(&["report", "--shell", "zsh", "--file", history]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("     2  св -> cd\n        alias св=cd\n"),
+        "stdout: {stdout}"
+    );
+    assert!(
+        stdout.contains("        setopt correct\n"),
+        "stdout: {stdout}"
+    );
+    fs::remove_dir_all(dir).expect("remove dir");
+}
+
+#[test]
+fn report_skips_git_aliases_that_look_like_typos() {
+    let dir = state_dir("report-git-aliases");
+    fs::write(dir.join("history"), "git lg -1\ngit log -1\n".repeat(2)).expect("write history");
+    fs::write(dir.join("with"), "[alias]\n\tlg = log\n").expect("write git config");
+    fs::write(dir.join("without"), "").expect("write git config");
+    let exec_path = dir.join("exec");
+    fs::create_dir(&exec_path).expect("create exec path");
+    fs::write(exec_path.join("git-lg"), "#!/bin/sh\n").expect("write git-lg");
+    fs::set_permissions(exec_path.join("git-lg"), fs::Permissions::from_mode(0o755))
+        .expect("make git-lg executable");
+    let exec_path = exec_path.to_str().expect("utf-8 path");
+    let history = dir.join("history");
+    let history = history.to_str().expect("utf-8 path");
+    let typo = "     2  git lg -> git log\n";
+    let cases = [
+        ("with", "", None, false),
+        ("without", "", None, true),
+        ("without", "alias -g lg=log", None, false),
+        ("without", "alias git=echo", None, false),
+        ("without", "", Some(exec_path), false),
+    ];
+    for (config, aliases, exec_path, reported) in cases {
+        let config = dir.join(config);
+        let mut command = Command::new(env!("CARGO_BIN_EXE_tipun"));
+        command
+            .args(["report", "--shell", "zsh", "--file", history])
+            .arg(format!("--aliases={aliases}"))
+            .current_dir(&dir)
+            .env("PATH", "/usr/bin:/bin")
+            .env("GIT_CONFIG_GLOBAL", &config)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CEILING_DIRECTORIES", &dir)
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_EXEC_PATH");
+        if let Some(exec_path) = exec_path {
+            command.env("GIT_EXEC_PATH", exec_path);
+        }
+        let output = command.output().expect("failed to run tipun");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(stdout.contains(typo), reported, "stdout: {stdout}");
     }
     fs::remove_dir_all(dir).expect("remove dir");
 }
