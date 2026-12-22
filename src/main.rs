@@ -17,7 +17,7 @@ use std::env;
 use std::fs;
 use std::io::{self, IsTerminal};
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{self, ExitCode};
 
 use clap::{Parser, Subcommand, ValueEnum};
@@ -164,6 +164,7 @@ fn report(file: Option<PathBuf>, shell: Option<Shell>, aliases: Option<&str>) ->
             || executable_on_path(name)
     };
     let git_aliases = git_aliases();
+    let git_exec_path = git_exec_path();
     let is_alias = |name: &str| {
         alias_names
             .as_ref()
@@ -176,6 +177,9 @@ fn report(file: Option<PathBuf>, shell: Option<Shell>, aliases: Option<&str>) ->
             || git_aliases
                 .as_ref()
                 .is_none_or(|aliases| aliases.iter().any(|alias| alias.eq_ignore_ascii_case(word)))
+            || git_exec_path
+                .as_ref()
+                .is_none_or(|dir| is_executable(&dir.join(format!("git-{word}"))))
             || executable_on_path(&format!("git-{word}"))
     };
     let lookup = slips::Lookup {
@@ -221,13 +225,26 @@ fn git_aliases() -> Option<Vec<String>> {
     Some(aliases)
 }
 
+// git also runs `git-<word>` from its own exec path, which need not be on PATH.
+fn git_exec_path() -> Option<PathBuf> {
+    let output = process::Command::new("git")
+        .arg("--exec-path")
+        .stdin(process::Stdio::null())
+        .stderr(process::Stdio::null())
+        .output()
+        .ok()?;
+    let path = String::from_utf8(output.stdout).ok()?;
+    let path = path.trim_end_matches('\n');
+    (output.status.success() && !path.is_empty()).then(|| PathBuf::from(path))
+}
+
 fn executable_on_path(name: &str) -> bool {
-    env::var_os("PATH").is_some_and(|path| {
-        env::split_paths(&path).any(|dir| {
-            fs::metadata(dir.join(name))
-                .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
-        })
-    })
+    env::var_os("PATH")
+        .is_some_and(|path| env::split_paths(&path).any(|dir| is_executable(&dir.join(name))))
+}
+
+fn is_executable(path: &Path) -> bool {
+    fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
 }
 
 fn login_shell() -> Option<Shell> {

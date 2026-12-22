@@ -1,4 +1,5 @@
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -590,32 +591,39 @@ fn report_skips_git_aliases_that_look_like_typos() {
     fs::write(dir.join("history"), "git lg -1\ngit log -1\n".repeat(2)).expect("write history");
     fs::write(dir.join("with"), "[alias]\n\tlg = log\n").expect("write git config");
     fs::write(dir.join("without"), "").expect("write git config");
+    let exec_path = dir.join("exec");
+    fs::create_dir(&exec_path).expect("create exec path");
+    fs::write(exec_path.join("git-lg"), "#!/bin/sh\n").expect("write git-lg");
+    fs::set_permissions(exec_path.join("git-lg"), fs::Permissions::from_mode(0o755))
+        .expect("make git-lg executable");
+    let exec_path = exec_path.to_str().expect("utf-8 path");
     let history = dir.join("history");
     let history = history.to_str().expect("utf-8 path");
     let typo = "     2  git lg -> git log\n";
     let cases = [
-        ("with", "", false),
-        ("without", "", true),
-        ("without", "alias -g lg=log", false),
-        ("without", "alias git=echo", false),
+        ("with", "", None, false),
+        ("without", "", None, true),
+        ("without", "alias -g lg=log", None, false),
+        ("without", "alias git=echo", None, false),
+        ("without", "", Some(exec_path), false),
     ];
-    for (config, aliases, reported) in cases {
+    for (config, aliases, exec_path, reported) in cases {
         let config = dir.join(config);
-        let output = tipun_with_env(
-            &[
-                "report",
-                "--shell",
-                "zsh",
-                "--file",
-                history,
-                "--aliases",
-                aliases,
-            ],
-            &[
-                ("GIT_CONFIG_GLOBAL", config.to_str().expect("utf-8 path")),
-                ("GIT_CONFIG_NOSYSTEM", "1"),
-            ],
-        );
+        let mut command = Command::new(env!("CARGO_BIN_EXE_tipun"));
+        command
+            .args(["report", "--shell", "zsh", "--file", history])
+            .arg(format!("--aliases={aliases}"))
+            .current_dir(&dir)
+            .env("PATH", "/usr/bin:/bin")
+            .env("GIT_CONFIG_GLOBAL", &config)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CEILING_DIRECTORIES", &dir)
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_EXEC_PATH");
+        if let Some(exec_path) = exec_path {
+            command.env("GIT_EXEC_PATH", exec_path);
+        }
+        let output = command.output().expect("failed to run tipun");
         let stdout = String::from_utf8_lossy(&output.stdout);
         assert_eq!(stdout.contains(typo), reported, "stdout: {stdout}");
     }
