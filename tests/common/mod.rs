@@ -89,6 +89,7 @@ pub fn suggest(command: &str) -> Option<String> {
     let output = Command::new(env!("CARGO_BIN_EXE_tipun"))
         .args(["suggest", command])
         .env_remove("TIPUN_DEBUG")
+        .env_remove("TIPUN_SKIP")
         .output()
         .expect("failed to run tipun");
     let stdout = String::from_utf8(output.stdout).expect("suggestion is UTF-8");

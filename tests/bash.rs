@@ -29,6 +29,7 @@ fn run_interactive_bash(bash: &str, name: &str, lines: &[&str]) -> String {
         .env_remove("PROMPT_COMMAND")
         .env_remove("TIPUN_DEBUG")
         .env_remove("TIPUN_DISABLE")
+        .env_remove("TIPUN_SKIP")
         .env_remove("CI")
         .env("TIPUN_NO_UPDATE", "1")
         .stdin(Stdio::piped())
