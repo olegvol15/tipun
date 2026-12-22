@@ -631,6 +631,21 @@ fn report_skips_git_aliases_that_look_like_typos() {
 }
 
 #[test]
+fn rules_lists_every_rule_with_an_example() {
+    let output = tipun(&["rules"]);
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains(
+            "useless-cat\n        cat file | grep x  ->  grep x file\n        \
+             grep can read the file itself, no need for cat.\n"
+        ),
+        "stdout: {stdout}"
+    );
+    assert_eq!(stdout.lines().count(), 16 * 3, "stdout: {stdout}");
+}
+
+#[test]
 fn report_fails_on_a_missing_file() {
     let output = tipun(&["report", "--shell", "zsh", "--file", "/nonexistent/history"]);
     assert_eq!(output.status.code(), Some(1));

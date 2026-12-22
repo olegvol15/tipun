@@ -34,26 +34,26 @@ a terminal, tipun prints the same tip on two plain lines.
 
 Early development, zsh and bash. tipun knows a small set of rewrites:
 
-| You type | tipun suggests |
-|---|---|
-| `cat file \| grep x` | `grep x file` |
-| `cat file \| wc -l`, `cat file \| shasum` | `wc -l < file`, `shasum < file` |
-| `cat file \| awk '{print $1}'`, `cat file \| jq .name` | `awk '{print $1}' < file`, `jq .name < file` |
-| `sort file \| uniq` | `sort -u file` |
-| `grep x file \| wc -l` | `grep -c x file` |
-| `grep x file \| head -n 5` | `grep -m 5 x file` |
-| `grep -v x file \| grep -v y` | `grep -v -e x -e y file` |
-| `egrep 'a\|b' file`, `fgrep a.b file` | `grep -E 'a\|b' file`, `grep -F a.b file` |
-| `ls -l -a`, `rm -r -f dir`, `git status -s -b` | `ls -la`, `rm -rf dir`, `git status -sb` |
-| `git checkout -b x`, `git checkout -- f`, `git checkout .` | `git switch -c x`, `git restore f`, `git restore .` |
-| `git stash save wip` | `git stash push -m wip` |
-| `touch a && touch b`, `git add a && git add b` | `touch a b`, `git add a b` |
-| `cd .. && cd ..` | `cd ../..` |
-| `mkdir a && mkdir a/b` | `mkdir -p a/b` |
-| `git branch x && git checkout x` | `git switch -c x` |
-| `git reset HEAD f` | `git restore --staged f` |
-| `git stash apply && git stash drop` | `git stash pop` |
-| `git log --pretty=oneline --abbrev-commit` | `git log --oneline` |
+| You type | tipun suggests | Rule |
+|---|---|---|
+| `cat file \| grep x` | `grep x file` | `useless-cat` |
+| `cat file \| wc -l`, `cat file \| shasum` | `wc -l < file`, `shasum < file` | `useless-cat` |
+| `cat file \| awk '{print $1}'`, `cat file \| jq .name` | `awk '{print $1}' < file`, `jq .name < file` | `useless-cat` |
+| `sort file \| uniq` | `sort -u file` | `sort-uniq` |
+| `grep x file \| wc -l` | `grep -c x file` | `grep-count` |
+| `grep x file \| head -n 5` | `grep -m 5 x file` | `grep-head` |
+| `grep -v x file \| grep -v y` | `grep -v -e x -e y file` | `grep-v-merge` |
+| `egrep 'a\|b' file`, `fgrep a.b file` | `grep -E 'a\|b' file`, `grep -F a.b file` | `egrep` |
+| `ls -l -a`, `rm -r -f dir`, `git status -s -b` | `ls -la`, `rm -rf dir`, `git status -sb` | `bundle-flags` |
+| `git checkout -b x`, `git checkout -- f`, `git checkout .` | `git switch -c x`, `git restore f`, `git restore .` | `git-checkout` |
+| `git stash save wip` | `git stash push -m wip` | `git-stash` |
+| `touch a && touch b`, `git add a && git add b` | `touch a b`, `git add a b` | `merge-repeated` |
+| `cd .. && cd ..` | `cd ../..` | `cd-parent` |
+| `mkdir a && mkdir a/b` | `mkdir -p a/b` | `mkdir-parents` |
+| `git branch x && git checkout x` | `git switch -c x` | `git-branch-switch` |
+| `git reset HEAD f` | `git restore --staged f` | `git-reset` |
+| `git stash apply && git stash drop` | `git stash pop` | `git-stash-pop` |
+| `git log --pretty=oneline --abbrev-commit` | `git log --oneline` | `git-log` |
 
 ## Install
 
@@ -115,7 +115,7 @@ tipun report
 
 It reads your shell history (`~/.zsh_history` or `~/.bash_history`, or `$HISTFILE`; pass
 `--file` and `--shell zsh|bash` for another one) and prints how many commands tipun can read,
-each tip with how often it applies, and your most used commands. It only prints: nothing is
+each tip with its rule name and how often it applies, and your most used commands. It only prints: nothing is
 saved or sent anywhere.
 
 For commands you type 20 times or more, the report also suggests an alias, such as
@@ -147,6 +147,8 @@ To try a command without the hook:
 ```
 tipun suggest 'cat app.log | grep ERROR'
 ```
+
+`tipun rules` lists every rule by name, with an example and what it suggests.
 
 ## Building
 

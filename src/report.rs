@@ -23,6 +23,7 @@ pub struct Report {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TipCount {
+    pub rule: &'static str,
     pub explanation: String,
     pub count: usize,
     pub typed: String,
@@ -59,7 +60,7 @@ pub fn summarize(
         readable += 1;
         shortcuts::count_prefixes(&chain, &mut prefixes);
         steps.push(aliases.and_then(|aliases| functions::step(&chain, aliases)));
-        let Some(rewrite) = crate::rules::rewrite(&chain) else {
+        let Some((rule, rewrite)) = crate::rules::rewrite(&chain) else {
             continue;
         };
         // Without the shell's aliases, analyze hides a tip that adds a command word.
@@ -75,6 +76,7 @@ pub fn summarize(
         {
             Some(tip) => tip.count += 1,
             None => tips.push(TipCount {
+                rule,
                 explanation: rewrite.explanation,
                 count: 1,
                 typed: entry.clone(),
@@ -129,7 +131,7 @@ pub fn render(report: &Report, source: &str, shell: &Shell, aliases_known: bool)
     } else {
         let _ = writeln!(out, "\nTips ({tipped} of {}):", count(report.commands));
         for tip in &report.tips {
-            let _ = writeln!(out, "{:>6}  {}", tip.count, tip.explanation);
+            let _ = writeln!(out, "{:>6}  {}: {}", tip.count, tip.rule, tip.explanation);
             let _ = writeln!(out, "        {}  ->  {}", tip.typed, tip.suggestion);
         }
     }
@@ -248,12 +250,14 @@ mod tests {
             report.tips,
             vec![
                 TipCount {
+                    rule: "useless-cat",
                     explanation: "grep can read the file itself, no need for cat.".to_string(),
                     count: 2,
                     typed: "cat app.log | grep x".to_string(),
                     suggestion: "grep x app.log".to_string(),
                 },
                 TipCount {
+                    rule: "sort-uniq",
                     explanation: "sort -u drops duplicate lines itself, no need for uniq."
                         .to_string(),
                     count: 1,
@@ -293,7 +297,7 @@ mod tests {
             "2 commands in hist, tipun can read 2 (100%).\n\
              \n\
              Tips (1 of 2 commands):\n     \
-             1  grep can read the file itself, no need for cat.\n        \
+             1  useless-cat: grep can read the file itself, no need for cat.\n        \
              cat f | grep x  ->  grep x f\n\
              \n\
              Most used commands:\n     \
