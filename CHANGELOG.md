@@ -4,6 +4,27 @@ All notable changes to tipun are documented in this file. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and tipun follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.8] - 2026-12-22
+
+### Added
+
+- `tipun report` suggests aliases for commands you type 20 times or more (`alias gst='git status'`),
+  with names that avoid shell builtins and keywords, commands on `PATH` and your own aliases.
+- With `--aliases`, `tipun report` also suggests shell functions for commands you often run in a
+  row (`gacp() { [ "$#" -gt 0 ] || return 1; git add . && git commit -m "$@" && git push; }`).
+  A function that takes arguments refuses to run without them. Without `--aliases` the report
+  prints the command to pass them.
+- `tipun report` lists typos you fixed in the next command twice or more: a mistyped command
+  name (`cluade` -> `claude`, or `св` -> `cd` typed in the Russian layout) gets an alias, and a
+  mistyped git subcommand (`git puah` -> `git push`) is shown. Git aliases and `git-*` commands
+  are never taken for typos. zsh users get a pointer to `setopt correct`.
+
+### Fixed
+
+- The zsh hook now passes suffix aliases too (`alias -L; alias -Ls`), and alias names zsh prints
+  in quotes (`alias '['=:`) are read correctly, so tipun stays silent when one of them could
+  change a command.
+
 ## [0.1.7] - 2026-12-18
 
 ### Added
