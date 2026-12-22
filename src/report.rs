@@ -36,6 +36,7 @@ pub fn summarize(
     entries: &[String],
     aliases: Option<&[(AliasKind, String)]>,
     lookup: &Lookup,
+    skip: &[String],
 ) -> Report {
     let is_taken = lookup.is_shell_name;
     let mut readable = 0;
@@ -60,7 +61,7 @@ pub fn summarize(
         readable += 1;
         shortcuts::count_prefixes(&chain, &mut prefixes);
         steps.push(aliases.and_then(|aliases| functions::step(&chain, aliases)));
-        let Some((rule, rewrite)) = crate::rules::rewrite(&chain) else {
+        let Some((rule, rewrite)) = crate::rules::rewrite(&chain, skip) else {
             continue;
         };
         // Without the shell's aliases, analyze hides a tip that adds a command word.
@@ -226,7 +227,7 @@ mod tests {
     };
 
     fn summarize_all(entries: &[String]) -> Report {
-        summarize(entries, None, &NOTHING)
+        summarize(entries, None, &NOTHING, &[])
     }
 
     fn entries(lines: &[&str]) -> Vec<String> {
@@ -315,7 +316,7 @@ mod tests {
             is_runnable: &nothing,
             is_git_command: &nothing,
         };
-        let report = summarize(&lines, None, &lookup);
+        let report = summarize(&lines, None, &lookup, &[]);
         assert_eq!(
             render(&report, "hist", &Shell::Bash, false),
             "20 commands in hist, tipun can read 20 (100%).\n\
@@ -338,7 +339,7 @@ mod tests {
         let lines: Vec<String> = (0..10)
             .flat_map(|i| [format!("mkdir 'd{i}'"), "ls".to_string()])
             .collect();
-        let report = summarize(&lines, Some(&[]), &NOTHING);
+        let report = summarize(&lines, Some(&[]), &NOTHING, &[]);
         assert_eq!(
             render(&report, "hist", &Shell::Bash, true),
             "20 commands in hist, tipun can read 20 (100%).\n\
@@ -352,7 +353,7 @@ mod tests {
              10  ls\n    \
              10  mkdir\n"
         );
-        assert_eq!(summarize(&lines, None, &NOTHING).functions, vec![]);
+        assert_eq!(summarize(&lines, None, &NOTHING, &[]).functions, vec![]);
     }
 
     #[test]
@@ -368,7 +369,7 @@ mod tests {
             is_runnable: &claude,
             is_git_command: &nothing,
         };
-        let report = summarize(&lines, Some(&[]), &lookup);
+        let report = summarize(&lines, Some(&[]), &lookup, &[]);
         let typos = "Typos you fixed in the next command, 2 times or more:\n     \
                      2  cluade -> claude\n        \
                      alias cluade=claude\n     \

@@ -154,7 +154,8 @@ pub fn examples() -> Vec<(&'static str, &'static str)> {
 }
 
 // The suggestion and the name of the rule that made it.
-pub fn rewrite(chain: &Chain) -> Option<(&'static str, Suggestion)> {
+pub fn rewrite(chain: &Chain, skip: &[String]) -> Option<(&'static str, Suggestion)> {
+    let used = |name: &str| !skip.iter().any(|skipped| skipped == name);
     let last = chain.pipelines.len().saturating_sub(1);
     let unchanged_state = chain
         .pipelines
@@ -163,6 +164,7 @@ pub fn rewrite(chain: &Chain) -> Option<(&'static str, Suggestion)> {
         .unwrap_or(chain.pipelines.len());
     if let Some(found) = CHAIN_RULES
         .iter()
+        .filter(|rule| used(rule.name))
         .find_map(|rule| Some((rule.name, (rule.check)(chain, unchanged_state)?)))
     {
         return Some(found);
@@ -175,6 +177,7 @@ pub fn rewrite(chain: &Chain) -> Option<(&'static str, Suggestion)> {
             let (rule, rewrite) = RULES
                 .iter()
                 .chain(last_only)
+                .filter(|rule| used(rule.name))
                 .find_map(|rule| Some((rule.name, (rule.check)(pipeline)?)))?;
             let mut pipelines = chain.pipelines.clone();
             pipelines[i] = rewrite.pipeline;
@@ -367,7 +370,8 @@ mod tests {
             ),
         ];
         for (input, expected) in cases {
-            let (_, suggestion) = rewrite(&parse_chain(input)).expect("input must be rewritten");
+            let (_, suggestion) =
+                rewrite(&parse_chain(input), &[]).expect("input must be rewritten");
             assert_eq!(render(&suggestion.chain), expected, "input: {input:?}");
         }
         let silent = [
@@ -401,7 +405,7 @@ mod tests {
             "ls | exec cat > out && cat f | grep x",
         ];
         for input in silent {
-            assert_eq!(rewrite(&parse_chain(input)), None, "input: {input:?}");
+            assert_eq!(rewrite(&parse_chain(input), &[]), None, "input: {input:?}");
         }
     }
 
@@ -531,17 +535,35 @@ mod tests {
         let examples = readme_examples();
         assert!(examples.len() > 10, "README table not found");
         for (typed, suggested, rule) in examples {
-            let found = rewrite(&parse_chain(&typed));
+            let found = rewrite(&parse_chain(&typed), &[]);
             let found = found.map(|(name, s)| (name.to_string(), render(&s.chain)));
             assert_eq!(found, Some((rule, suggested)), "{typed:?}");
         }
     }
 
     #[test]
+    fn skipped_rules_give_way_to_the_next() {
+        let chain = parse_chain("cat f | sort | uniq");
+        let found = |skip: &[&str]| {
+            let skip: Vec<String> = skip.iter().map(|name| name.to_string()).collect();
+            rewrite(&chain, &skip).map(|(rule, s)| (rule, render(&s.chain)))
+        };
+        assert_eq!(
+            found(&[]),
+            Some(("useless-cat", "sort f | uniq".to_string()))
+        );
+        assert_eq!(
+            found(&["useless-cat", "nope"]),
+            Some(("sort-uniq", "cat f | sort -u".to_string()))
+        );
+        assert_eq!(found(&["useless-cat", "sort-uniq"]), None);
+    }
+
+    #[test]
     fn every_example_gets_a_suggestion_from_its_own_rule() {
         let mut names = Vec::new();
         for (name, example) in examples() {
-            let found = rewrite(&parse_chain(example)).map(|(rule, _)| rule);
+            let found = rewrite(&parse_chain(example), &[]).map(|(rule, _)| rule);
             assert_eq!(found, Some(name), "{example:?}");
             assert!(
                 name.chars().all(|c| c.is_ascii_lowercase() || c == '-'),

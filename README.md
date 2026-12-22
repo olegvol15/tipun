@@ -105,7 +105,9 @@ commands, when `CI` is set, and when aliases change the command (for example `al
 Aliases that only add `--color=auto` or `--exclude-dir=...` to `grep`, like the one oh-my-zsh
 defines, are fine. A tip that swaps in another command (`egrep` -> `grep -E`) is skipped when that
 command is an alias.
-Set `TIPUN_DISABLE=1` to turn it off, or `TIPUN_DEBUG=1` to see why it stayed silent.
+Set `TIPUN_DISABLE=1` to turn it off, or `TIPUN_DEBUG=1` to see why it stayed silent. To turn off
+single rules, list their names (see `tipun rules`) in `TIPUN_SKIP`, for example
+`export TIPUN_SKIP=egrep,useless-cat`; names tipun does not know are ignored.
 
 To see which tips your past commands would have got, run:
 

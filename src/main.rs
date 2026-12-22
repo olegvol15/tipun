@@ -192,7 +192,7 @@ fn report(file: Option<PathBuf>, shell: Option<Shell>, aliases: Option<&str>) ->
         is_runnable: &is_runnable,
         is_git_command: &is_git_command,
     };
-    let summary = report::summarize(&entries, alias_list.as_deref(), &lookup);
+    let summary = report::summarize(&entries, alias_list.as_deref(), &lookup, &skipped_rules());
     print!(
         "{}",
         report::render(
@@ -289,25 +289,55 @@ fn update(quiet: bool) -> ExitCode {
 }
 
 fn list_rules() -> String {
+    let skip = skipped_rules();
     let mut examples = rules::examples();
     examples.sort();
     let mut out = String::new();
     for (name, example) in examples {
         // A test checks that every example gets a suggestion from its own rule.
-        let Some((_, suggestion)) = parse(example).and_then(|chain| rules::rewrite(&chain)) else {
+        let Some((_, suggestion)) = parse(example).and_then(|chain| rules::rewrite(&chain, &[]))
+        else {
             continue;
+        };
+        let skipped = if skip.iter().any(|skipped| skipped == name) {
+            " (skipped by TIPUN_SKIP)"
+        } else {
+            ""
         };
         let rendered = render::render(&suggestion.chain);
         out.push_str(&format!(
-            "{name}\n        {example}  ->  {rendered}\n        {}\n",
+            "{name}{skipped}\n        {example}  ->  {rendered}\n        {}\n",
             suggestion.explanation
         ));
     }
     out
 }
 
+// Rule names in TIPUN_SKIP, comma-separated. Unknown names are ignored.
+fn skipped_rules() -> Vec<String> {
+    let Some(value) = env::var_os("TIPUN_SKIP") else {
+        return Vec::new();
+    };
+    let names: Vec<String> = value
+        .to_string_lossy()
+        .split(',')
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(String::from)
+        .collect();
+    if debug() {
+        let known = rules::examples();
+        for name in &names {
+            if !known.iter().any(|(rule, _)| rule == name) {
+                eprintln!("TIPUN_SKIP: no rule named {}", report::visible(name));
+            }
+        }
+    }
+    names
+}
+
 fn suggest(command: &str) -> ExitCode {
-    match parse(command).and_then(|chain| rules::rewrite(&chain)) {
+    match parse(command).and_then(|chain| rules::rewrite(&chain, &skipped_rules())) {
         Some((_, rewrite)) => {
             println!("{}", render::render(&rewrite.chain));
             ExitCode::SUCCESS
@@ -338,7 +368,7 @@ fn analyze(command: &str, shell: &ShellContext, exit_code: i32, columns: Option<
     let Some(chain) = parse(command) else {
         return;
     };
-    let Some((_, rewrite)) = rules::rewrite(&chain) else {
+    let Some((_, rewrite)) = rules::rewrite(&chain, &skipped_rules()) else {
         return;
     };
     let from_aliases;

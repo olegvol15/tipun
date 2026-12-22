@@ -78,7 +78,8 @@ aliases (`cat` -> `bat`) and prefixes (`sudo`, `time`); builtins earlier in a ch
   type (`egrep` -> `grep -E`) is shown only when `--aliases` shows that command is not an alias
 - `tipun init zsh|bash`: prints the embedded shell integration
 - `tipun update [--quiet]`: installs the latest release over a copy installed by `install.sh`
-- `tipun rules`: prints every rule's name, its example rewritten, and the explanation
+- `tipun rules`: prints every rule's name, its example rewritten, and the explanation, marking
+  the rules in `TIPUN_SKIP`
 - `tipun report [--file PATH] [--shell zsh|bash] [--aliases <TEXT>]`: reads the history file
   (`--file`, else `$HISTFILE`, else `~/.zsh_history` or `~/.bash_history` by `--shell` or
   `$SHELL`), runs every entry through the rules and prints counts, plus alias suggestions for
@@ -87,7 +88,9 @@ aliases (`cat` -> `bat`) and prefixes (`sudo`, `time`); builtins earlier in a ch
   row, and typos fixed in the next command (it runs `git config --get-regexp '^alias\.'` so git
   aliases are not taken for typos). It writes nothing; `analyze` never reads history
 
-Env: `TIPUN_DISABLE`, `TIPUN_DEBUG`, `TIPUN_NO_UPDATE`, `TIPUN_STATE_DIR`. Silent and no update
+Env: `TIPUN_DISABLE`, `TIPUN_DEBUG`, `TIPUN_NO_UPDATE`, `TIPUN_STATE_DIR`, `TIPUN_SKIP`
+(comma-separated rule names that `analyze`, `suggest` and `report` never use; unknown names are
+ignored, and printed with `TIPUN_DEBUG=1`). Silent and no update
 check when `CI` is set; no tip when the exit code is non-zero. State lives in `$TIPUN_STATE_DIR`,
 else `$XDG_STATE_HOME/tipun`, default `~/.local/state/tipun`: `last-update-check`, `install-path`
 (written by `install.sh`) and `updated` (a one-time notice).

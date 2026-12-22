@@ -14,6 +14,7 @@ fn tipun_with_env(args: &[&str], vars: Vars) -> Output {
         .args(args)
         .env_remove("TIPUN_DEBUG")
         .env_remove("TIPUN_DISABLE")
+        .env_remove("TIPUN_SKIP")
         .env_remove("CI")
         .env_remove("HISTFILE")
         .env("TIPUN_NO_UPDATE", "1")
@@ -34,6 +35,7 @@ fn tipun_with_updates(args: &[&str], state: &Path, vars: Vars) -> Output {
         .args(args)
         .env_remove("TIPUN_DEBUG")
         .env_remove("TIPUN_DISABLE")
+        .env_remove("TIPUN_SKIP")
         .env_remove("TIPUN_NO_UPDATE")
         .env_remove("CI")
         .env("TIPUN_STATE_DIR", state)
@@ -311,6 +313,7 @@ fn zsh_hook_passes_its_aliases() {
             .env("TIPUN_NO_UPDATE", "1")
             .env_remove("TIPUN_DEBUG")
             .env_remove("TIPUN_DISABLE")
+            .env_remove("TIPUN_SKIP")
             .env_remove("CI")
             .output()
             .expect("failed to run zsh");
@@ -628,6 +631,43 @@ fn report_skips_git_aliases_that_look_like_typos() {
         assert_eq!(stdout.contains(typo), reported, "stdout: {stdout}");
     }
     fs::remove_dir_all(dir).expect("remove dir");
+}
+
+#[test]
+fn skipped_rules_give_no_tip() {
+    let command = "cat app.log | grep ERROR";
+    let cases: [(&str, &str); 4] = [
+        ("", "grep ERROR app.log\n"),
+        ("useless-cat", ""),
+        (" egrep , useless-cat ", ""),
+        ("egrep,nope", "grep ERROR app.log\n"),
+    ];
+    for (skip, stdout) in cases {
+        let output = tipun_with_env(&["suggest", command], &[("TIPUN_SKIP", skip)]);
+        assert_eq!(String::from_utf8_lossy(&output.stdout), stdout, "{skip:?}");
+        let output = tipun_with_env(
+            &["analyze", "--command", command, "--aliases="],
+            &[("TIPUN_SKIP", skip)],
+        );
+        assert_eq!(output.stderr.is_empty(), stdout.is_empty(), "{skip:?}");
+    }
+    let dir = state_dir("report-skip");
+    fs::write(dir.join("history"), format!("{command}\n")).expect("write history");
+    let history = dir.join("history");
+    let history = history.to_str().expect("utf-8 path");
+    let output = tipun_with_env(
+        &["report", "--shell", "bash", "--file", history],
+        &[("TIPUN_SKIP", "useless-cat")],
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("No command here gets a tip."), "{stdout}");
+    fs::remove_dir_all(dir).expect("remove dir");
+    let output = tipun_with_env(&["rules"], &[("TIPUN_SKIP", "egrep")]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("\negrep (skipped by TIPUN_SKIP)\n"),
+        "{stdout}"
+    );
 }
 
 #[test]

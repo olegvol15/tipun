@@ -25,6 +25,7 @@ fn run_interactive_zsh(name: &str, lines: &[&str]) -> String {
         .env("PATH", path)
         .env_remove("TIPUN_DEBUG")
         .env_remove("TIPUN_DISABLE")
+        .env_remove("TIPUN_SKIP")
         .env_remove("CI")
         .env("TIPUN_NO_UPDATE", "1")
         .stdin(Stdio::piped())
