@@ -4,6 +4,15 @@ All notable changes to tipun are documented in this file. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and tipun follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.9] - 2026-12-22
+
+### Added
+
+- Every rule has a stable name, such as `useless-cat` or `git-checkout`. `tipun rules` lists them
+  all with an example and the tip it gives, and `tipun report` shows the rule name with each tip.
+- `TIPUN_SKIP` turns single rules off by name: `export TIPUN_SKIP=egrep,useless-cat`. It applies
+  to the tip after a command, `tipun suggest` and `tipun report`; unknown names are ignored.
+
 ## [0.1.8] - 2026-12-22
 
 ### Added
