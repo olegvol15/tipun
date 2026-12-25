@@ -4,6 +4,16 @@ All notable changes to tipun are documented in this file. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and tipun follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.0.0] - 2026-12-25
+
+The first stable release: the rules, the shell integration, `tipun report`, `tipun rules` and
+`TIPUN_SKIP` are settled, and no suggestion is known to be wrong.
+
+### Added
+
+- Commands with escaped spaces (`cat my\ file | grep x`) and commands split over several lines
+  with a trailing `\` now get tips. Suggestions keep the backslash.
+
 ## [0.1.9] - 2026-12-22
 
 ### Added
@@ -169,6 +179,13 @@ All notable changes to tipun are documented in this file. The format is based on
   silent when a redirect could change the result, such as writing to the file being read.
 - Prebuilt binaries for macOS (arm64, x86_64) and Linux (musl, x86_64 and arm64).
 
+[1.0.0]: https://github.com/olegvol15/tipun/releases/tag/v1.0.0
+[0.1.9]: https://github.com/olegvol15/tipun/releases/tag/v0.1.9
+[0.1.8]: https://github.com/olegvol15/tipun/releases/tag/v0.1.8
+[0.1.7]: https://github.com/olegvol15/tipun/releases/tag/v0.1.7
+[0.1.6]: https://github.com/olegvol15/tipun/releases/tag/v0.1.6
+[0.1.5]: https://github.com/olegvol15/tipun/releases/tag/v0.1.5
+[0.1.4]: https://github.com/olegvol15/tipun/releases/tag/v0.1.4
 [0.1.3]: https://github.com/olegvol15/tipun/releases/tag/v0.1.3
 [0.1.2]: https://github.com/olegvol15/tipun/releases/tag/v0.1.2
 [0.1.1]: https://github.com/olegvol15/tipun/releases/tag/v0.1.1
