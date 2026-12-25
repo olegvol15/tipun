@@ -30,8 +30,8 @@ shell adapter (thin: zsh passes the raw and alias-expanded command and its `alia
 
 - The core never depends on zsh or bash concepts. The shell adapter makes no rule decisions.
 - **The parser is hand-written and fail-closed.** It accepts only a small whitelisted subset (plain
-  words, single/double quotes without expansions, a leading `~` or `~/`, `|`, `&&`, `>`, `>>`, `<`,
-  `n>`, `n>&m`). Anything else makes the whole command unsupported, and tipun stays silent. No
+  words, single/double quotes without expansions, `\ ` inside a word, a backslash-newline between
+  words, a leading `~` or `~/`, `|`, `&&`, `>`, `>>`, `<`, `n>`, `n>&m`). Anything else makes the whole command unsupported, and tipun stays silent. No
   regex-based matching. `;`, `||` and `&` stay unsupported: `a; b` runs `b` even when `a` fails.
   Control characters and bidi overrides are rejected, so a printed suggestion cannot drive the
   terminal.

@@ -45,6 +45,10 @@ pub fn lex(input: &str) -> Result<Vec<Token>, LexError> {
             ' ' | '\t' => {
                 chars.next();
             }
+            '\\' if input[start..].starts_with("\\\n") => {
+                chars.next();
+                chars.next();
+            }
             '|' => {
                 chars.next();
                 if next_is(&mut chars, '|') {
@@ -139,6 +143,14 @@ fn lex_word(chars: &mut Chars) -> Result<Word, LexError> {
                 chars.next();
                 raw.push(c);
                 lex_quoted(chars, c, &mut raw, &mut value)?;
+            }
+            '\\' => {
+                chars.next();
+                if chars.next().map(|(_, next)| next) != Some(' ') {
+                    return Err(LexError::Unsupported);
+                }
+                raw.push_str("\\ ");
+                value.push(' ');
             }
             '=' if raw.is_empty() => return Err(LexError::Unsupported),
             '~' if raw.is_empty() && is_home(chars) => {
@@ -369,6 +381,26 @@ mod tests {
                 vec![plain("ls"), r(Redirect::Out { fd: None }), plain("~/out")],
             ),
             ("~/bin/run", vec![plain("~/bin/run")]),
+            ("cd My\\ Dir", vec![plain("cd"), w("My\\ Dir", "My Dir")]),
+            ("ls \\ a\\ ", vec![plain("ls"), w("\\ a\\ ", " a ")]),
+            ("ls ~/a\\ b", vec![plain("ls"), w("~/a\\ b", "~/a b")]),
+            (
+                "ls 2\\ >f",
+                vec![
+                    plain("ls"),
+                    w("2\\ ", "2 "),
+                    r(Redirect::Out { fd: None }),
+                    plain("f"),
+                ],
+            ),
+            ("ls \\\n  -la", vec![plain("ls"), plain("-la")]),
+            ("\\\nls", vec![plain("ls")]),
+            ("ls |\\\nwc", vec![plain("ls"), Token::Pipe, plain("wc")]),
+            (
+                "ls >\\\nf",
+                vec![plain("ls"), r(Redirect::Out { fd: None }), plain("f")],
+            ),
+            ("ls -la \\\n", vec![plain("ls"), plain("-la")]),
         ];
         for (input, expected) in cases {
             assert_eq!(lex(input), Ok(expected), "input: {input:?}");
@@ -420,6 +452,19 @@ mod tests {
             ("cat <& 3", Unsupported),
             ("cat 0< f", Unsupported),
             ("ls 12> f", Unsupported),
+            ("ls a\\", Unsupported),
+            ("ls \\", Unsupported),
+            ("ls a\\\tb", Unsupported),
+            ("ls a\\\nb", Unsupported),
+            ("ls a\\\n", Unsupported),
+            ("ls \\\\ a", Unsupported),
+            ("ls 2\\\n>f", Unsupported),
+            ("ls 2>&\\\n1", Unsupported),
+            ("ls 2>&1\\\n", Unsupported),
+            ("a &\\\n& b", Unsupported),
+            ("ls ~\\\n/x", Unsupported),
+            ("ls '\\\n'", Unsupported),
+            ("ls \\\n\\\n x\\\ty", Unsupported),
         ];
         for (input, expected) in cases {
             assert_eq!(lex(input), Err(expected), "input: {input:?}");

@@ -43,6 +43,7 @@ fn merged_commands_change_files_the_same() {
         "touch a && touch 'b c'",
         "touch -c app.log && touch -c missing.txt",
         "rm app.log && rm case.txt 'my file.txt'",
+        "rm case.txt \\\n  && rm my\\ file.txt",
         "rm -rf src && rm -rf missing",
         "mkdir -p a/b && mkdir -p c",
         "mkdir a && mkdir a/b",
@@ -170,6 +171,7 @@ fn suggestions_keep_the_home_directory() {
     let originals = [
         "cat ~/app.log | grep ERROR",
         "cat ~/'my file.txt' | sort | uniq",
+        "cat ~/my\\ file.txt | sort | uniq",
         "grep -i -v error ~/app.log",
         "mkdir ~/a && mkdir ~/a/b",
         "touch ~/x && touch ~/y",
