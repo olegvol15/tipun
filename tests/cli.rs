@@ -116,6 +116,8 @@ fn suggest_prints_the_rewrite() {
     assert!(output.stderr.is_empty());
     let output = tipun(&["suggest", "cd src&&cat f | grep x"]);
     assert_eq!(output.stdout, b"cd src && grep x f\n");
+    let output = tipun(&["suggest", "cat my\\ file \\\n  | grep ERROR"]);
+    assert_eq!(output.stdout, b"grep ERROR my\\ file\n");
 }
 
 #[test]
@@ -131,6 +133,8 @@ fn suggest_is_silent_without_a_rewrite() {
         "false || cat f | grep x",
         "cat f | grep x &",
         "cd src &&",
+        "cat my\\file | grep x",
+        "ca\\\nt f | grep x",
     ];
     for command in commands {
         let output = tipun(&["suggest", command]);

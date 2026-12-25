@@ -38,6 +38,7 @@ fn useless_cat_suggestions_match_the_original() {
         "cat app.log | wc -c",
         "cat app.log | wc -m",
         "cat 'my file.txt' | wc -l",
+        "cat my\\ file.txt | wc -l",
         "cat app.log | grep ERROR | wc -l",
         "cat app.log | cut -d ' ' -f 2",
         "cat app.log | cut -c 1-5",
