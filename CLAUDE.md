@@ -121,7 +121,9 @@ runtimes or network crates. Dev dependencies: none unless clearly needed.
 - If `cargo` is not on `PATH` in the agent shell, use `~/.cargo/bin/cargo`.
 - This file is shared by all coding agents: `AGENTS.md` (Codex) is a symlink to it, and
   `.agents/skills` is a symlink to `.claude/skills`. Edit the originals and keep the wording
-  tool-neutral.
+  tool-neutral. `.claude/skills` holds only tipun's own skills; general ones (`commit`, `ship`,
+  `short`, `status`, ...) come from the shared library at github.com/olegvol15/skills and read
+  this file for tipun's checks and commit rules.
 
 ## Code style
 
@@ -150,6 +152,22 @@ runtimes or network crates. Dev dependencies: none unless clearly needed.
 - Unit tests live in `#[cfg(test)] mod tests` in the same file; black-box tests of the binary go in
   `tests/`, using `env!("CARGO_BIN_EXE_tipun")`.
 - Table-driven tests for the lexer, parser and rules, including inputs that must be rejected.
+
+## Commits
+
+Conventional Commits. Commit only when the user asks; never push unless asked.
+
+- Types: `feat` a new user-visible capability (a rule, subcommand or option), `fix` (also a rule
+  that suggested something wrong), `refactor`, `test`, `docs` (README, CLAUDE.md, doc comments),
+  `perf`, `build` (Cargo.toml, dependencies, release profile), `ci`, `chore` (skills, tooling).
+- Scopes (optional, one word): `cli`, `lexer`, `parser`, `rules`, `zsh`, `skills`, `deps`. Leave it
+  out if the change spans several areas.
+- The summary says what changes for tipun, not which files were edited.
+- For a new or changed rule, the body lists its preconditions and any documented exception to the
+  equivalence contract.
+- `BREAKING CHANGE:` footer and `!` after the type when CLI flags, env vars or the zsh integration
+  change incompatibly.
+- Run the checklist below (the `check` skill) when Rust code is part of the commit.
 
 ## Before committing
 
